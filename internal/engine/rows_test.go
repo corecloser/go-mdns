@@ -420,8 +420,9 @@ func TestWhoSaysANameHasNoRecord(t *testing.T) {
 	}
 }
 
-// Section 10.5 counts two questions in ten seconds: one that went
-// unanswered longer ago than that is forgotten, not the record.
+// Section 10.5 counts two questions no more than ten seconds apart: one
+// that went unanswered longer ago than that is forgotten, not the
+// record.
 func TestQuestionsUnansweredFarApart(t *testing.T) {
 	t.Parallel()
 
@@ -438,16 +439,47 @@ func TestQuestionsUnansweredFarApart(t *testing.T) {
 		other.ask(t, question)
 		time.Sleep(11 * time.Second)
 
-		second := time.Now()
-
 		other.ask(t, question)
 		time.Sleep(time.Second)
 		asking.nothing(t)
+
+		third := time.Now()
+
 		other.ask(t, question)
 
-		if lost := asking.next(t, engine.Lost); lost.at.Sub(second) != 10*time.Second {
-			t.Errorf("lost %s after the second question", lost.at.Sub(second))
+		if lost := asking.next(t, engine.Lost); lost.at.Sub(third) != 10*time.Second {
+			t.Errorf("lost %s after the third question", lost.at.Sub(third))
 		}
+	})
+}
+
+// Section 10.5 has the answer come in ten seconds, which run from the
+// question that made two: a record said in answer to that one stays,
+// however long after the first it was asked.
+func TestARecordSaidToTheSecondQuestion(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var network mdnstest.Network
+
+		other := join(t, &network, port("en0", lan, 2))
+		asking := ask(t, open(t, engine.Config{Network: network.Host(port("en0", lan, 1))}), browse())
+		question := wire.Question{Name: typeName(), Type: wire.TypePTR, Class: wire.ClassIN}
+
+		other.answer(t, "en0", pointer("Kitchen", 4500))
+		asking.next(t, engine.Found)
+
+		other.ask(t, question)
+		time.Sleep(9950 * time.Millisecond)
+		other.ask(t, question)
+
+		// As long as one that answers for a record others have too may
+		// take (section 6).
+		time.Sleep(100 * time.Millisecond)
+		other.answer(t, "en0", pointer("Kitchen", 4500))
+
+		time.Sleep(time.Minute)
+		asking.nothing(t)
 	})
 }
 

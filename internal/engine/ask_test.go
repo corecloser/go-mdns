@@ -531,7 +531,8 @@ func TestAnAnswerToThisHostAlone(t *testing.T) {
 }
 
 // Section 10.5: a record that two questions of other hosts should have
-// brought, and that no one says in ten seconds, is forgotten.
+// brought, and that no one says in the ten seconds after the second, is
+// forgotten; a third question puts nothing off.
 func TestARecordNoOneAnswersWith(t *testing.T) {
 	t.Parallel()
 
@@ -549,22 +550,26 @@ func TestARecordNoOneAnswersWith(t *testing.T) {
 		}
 
 		// The asker says it knows of the cellar: that one is not expected.
-		first := time.Now()
-
 		other.ask(t, question, pointer("Cellar", 4500))
 		time.Sleep(3 * time.Second)
+
+		second := time.Now()
+
 		other.ask(t, question, pointer("Cellar", 4500))
 
 		// The garden is said again: it stays.
 		time.Sleep(time.Second)
 		other.answer(t, "en0", pointer("Garden", 4500))
 
+		time.Sleep(5 * time.Second)
+		other.ask(t, question, pointer("Cellar", 4500), pointer("Garden", 4500))
+
 		if lost := asking.next(
 			t,
 			engine.Lost,
-		); lost.at.Sub(first) != 10*time.Second ||
+		); lost.at.Sub(second) != 10*time.Second ||
 			!reflect.DeepEqual(lost.answer.Record, pointer("Kitchen", 4500)) {
-			t.Errorf("lost %+v after %s", lost.answer.Record, lost.at.Sub(first))
+			t.Errorf("lost %+v %s after the second question", lost.answer.Record, lost.at.Sub(second))
 		}
 
 		asking.nothing(t)

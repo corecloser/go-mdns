@@ -23,7 +23,8 @@ const (
 	refreshLate  = 2
 	percent      = 100
 	// A record in doubt is forgotten when no one confirms it this long
-	// (sections 10.4 and 10.5), after two questions went unanswered.
+	// (sections 10.4 and 10.5), after the second of two questions that
+	// went unanswered, themselves no further apart.
 	doubt        = 10 * time.Second
 	unanswered   = 2
 	reconfirmTwo = time.Second
@@ -53,7 +54,7 @@ type entry struct {
 	late  time.Duration
 	asked int
 	// missed is how many questions of other hosts should have brought
-	// it and did not, since when.
+	// it and did not, and since when the last of them counted was.
 	missed int
 	since  time.Time
 	// doubted is when it is forgotten for want of a confirmation, when
