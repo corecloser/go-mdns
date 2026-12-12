@@ -36,6 +36,12 @@ func (e *Engine) claim(stood *standing) {
 	e.cancel(stood.timer)
 	stood.live, stood.sent = false, 0
 
+	// What was about to be said of the types its names have is not: a
+	// name is not this host's to speak of while it is asked for.
+	for _, record := range stood.records {
+		delete(stood.link.denials, record.key)
+	}
+
 	if !slices.ContainsFunc(stood.records, (*owned).unique) {
 		e.settle(stood)
 
