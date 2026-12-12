@@ -281,7 +281,7 @@ func (w *watch) read(from *socket) {
 		arrived := packet{
 			bytes: slices.Clone(buf[:size]),
 			from:  netip.AddrPortFrom(source.Addr().Unmap(), source.Port()),
-			group: dest.IsMulticast(),
+			group: dest == Group(from.family),
 		}
 
 		// A link does not read what it sent itself, which the system
