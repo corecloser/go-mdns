@@ -766,6 +766,105 @@ func TestANameIsContested(t *testing.T) {
 	})
 }
 
+// Section 6.1: that a name has no record of a type is this host's to say
+// while the name is its own. What it was about to say of one that comes
+// to be contested is not said: until it has asked again, the name may
+// be another's.
+func TestWhatANameHasNotIsNotSaidWhileItIsContested(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var network mdnstest.Network
+
+		other := join(t, &network, port("en0", lan, 2))
+		host := open(t, engine.Config{Network: network.Host(port("en0", lan, 1))})
+		settled(t, host, other, engine.Set{Records: append(service(), address(1, true))})
+
+		// A type the host's name has not, asked for with what others may
+		// say too: the answer waits (6).
+		ask := func() {
+			time.Sleep(time.Minute)
+			other.drain()
+
+			questions := []wire.Question{query(hostName(), wire.TypeTXT), query(typeName(), wire.TypePTR)}
+			for _, message := range messages(t, asks(), questions) {
+				if err := other.link(t, "en0").Multicast(message); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			synctest.Wait()
+		}
+
+		ask()
+
+		said := other.next()
+		if !said.Header.Response ||
+			!slices.ContainsFunc(said.Answers, func(one wire.Record) bool { return reflect.DeepEqual(one, denial()) }) {
+			t.Fatalf("not told the name has no such record: %+v", said.Message)
+		}
+
+		// Again, and before the answer goes another host says an address
+		// under the name: nothing is said of the name until it has been
+		// asked for three times.
+		ask()
+		other.answer(t, "en0", address(9, true))
+
+		for index := range 3 {
+			if probe := other.next(); probe.Header.Response {
+				t.Fatalf("said of a contested name, before it was asked for a time %d: %+v", index+1, probe.Message)
+			}
+		}
+	})
+}
+
+// And what another name of this host's has not is said all the same:
+// that one is not contested.
+func TestWhatANameHasNotIsSaidWhileAnotherIsContested(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var network mdnstest.Network
+
+		other := join(t, &network, port("en0", lan, 2))
+		host := open(t, engine.Config{Network: network.Host(port("en0", lan, 1))})
+		settled(t, host, other, engine.Set{Records: append(service(), address(1, true))})
+
+		pantry := []string{"pantry", "local"}
+		settled(t, host, other, engine.Set{Records: []wire.Record{
+			{Name: pantry, Class: wire.ClassIN, TTL: 120, Flush: true, Data: wire.Text{Strings: []string{"shelf=2"}}},
+		}})
+
+		time.Sleep(time.Minute)
+		other.drain()
+
+		questions := []wire.Question{query(pantry, wire.TypeSRV), query(typeName(), wire.TypePTR)}
+		for _, message := range messages(t, asks(), questions) {
+			if err := other.link(t, "en0").Multicast(message); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		synctest.Wait()
+		other.answer(t, "en0", address(9, true))
+
+		want := wire.Record{
+			Name: pantry, Class: wire.ClassIN, TTL: 120, Flush: true,
+			Data: wire.NSEC{Next: pantry, Types: []uint16{wire.TypeTXT}},
+		}
+
+		// The first thing said, whenever the contested name is asked for.
+		said := other.next()
+		for !said.Header.Response {
+			said = other.next()
+		}
+
+		if !reflect.DeepEqual(said.Answers, []wire.Record{want}) {
+			t.Fatalf("not told the other name has no such record: %+v", said.Message)
+		}
+	})
+}
+
 // Section 8.1: a host that asks for a name this one holds is told so at
 // once, and to it alone, however long ago the record was last said: it
 // has 750 ms to learn of it. And all are told again, should it have
