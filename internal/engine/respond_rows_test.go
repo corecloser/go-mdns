@@ -1,8 +1,10 @@
 package engine_test
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/netip"
 	"reflect"
 	"strings"
@@ -147,6 +149,70 @@ func TestTooManyNamesLost(t *testing.T) {
 
 		if probe := other.next(); !between(probe.at, asked, 5*time.Second, 5250*time.Millisecond) {
 			t.Errorf("asked for a name again %s after losing fifteen", probe.at.Sub(asked))
+		}
+	})
+}
+
+// Section 8.1 has the five seconds waited "before each successive
+// additional probe attempt": before every try for as long as names go on
+// being lost, as mDNSResponder does, and no more once ten seconds have
+// passed with none lost. Section 9 has the host say so to whoever runs
+// it: each name lost from the fifteenth on is in the log.
+//
+//nolint:paralleltest // it takes the log of the whole process
+func TestNamesGoOnBeingLost(t *testing.T) {
+	var logged bytes.Buffer
+
+	before := slog.Default()
+
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+
+	defer slog.SetDefault(before)
+
+	synctest.Test(t, func(t *testing.T) {
+		var network mdnstest.Network
+
+		other := join(t, &network, port("en0", lan, 2))
+		host := open(t, engine.Config{Network: network.Host(port("en0", lan, 1))})
+
+		lose := func() time.Duration {
+			asked := time.Now()
+			publishing := publish(t, host, engine.Set{Records: []wire.Record{address(1, true)}})
+			waited := other.next().at.Sub(asked)
+
+			other.answer(t, "en0", address(9, true))
+
+			if done := <-publishing; !errors.Is(done.err, engine.ErrConflict) {
+				t.Fatalf("published: %v", done.err)
+			}
+
+			return waited
+		}
+
+		for range 14 {
+			lose()
+		}
+
+		if said := strings.Count(logged.String(), "names keep being lost"); said != 0 {
+			t.Errorf("fourteen names lost are in the log %d times", said)
+		}
+
+		lose()
+
+		for try := range 10 {
+			if waited := lose(); waited < 5*time.Second || waited > 5250*time.Millisecond {
+				t.Fatalf("try %d after fifteen names lost asked after %s", try+1, waited)
+			}
+		}
+
+		if said := strings.Count(logged.String(), "names keep being lost"); said != 11 {
+			t.Errorf("eleven names lost from the fifteenth on are in the log %d times:\n%s", said, logged.String())
+		}
+
+		time.Sleep(10 * time.Second)
+
+		if waited := lose(); waited > 250*time.Millisecond {
+			t.Errorf("ten seconds after the last name lost, asked after %s", waited)
 		}
 	})
 }

@@ -3,8 +3,10 @@ package engine
 import (
 	"bytes"
 	"cmp"
+	"log/slog"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/forkcloser/go-mdns/internal/wire"
@@ -23,8 +25,10 @@ const (
 	// Its records are then said, and said again a second later, and two
 	// seconds after that (8.3): three times, each twice as far.
 	announcements = 3
-	// After fifteen conflicts in ten seconds it waits five before it
-	// asks again (8.1).
+	// After fifteen conflicts in ten seconds it waits five before each
+	// time it asks again (8.1). As mDNSResponder counts them: fifteen
+	// with no ten seconds between two, and five before each try from
+	// then on, until ten seconds pass without one.
 	conflictsMany  = 15
 	conflictsIn    = 10 * time.Second
 	conflictsPause = 5 * time.Second
@@ -56,12 +60,32 @@ func (e *Engine) claim(stood *standing) {
 	stood.timer = e.after(wait, func() { e.probe(stood) })
 }
 
+// lately is how many names were lost with no ten seconds between two,
+// the last of them less than ten seconds ago.
+func (e *Engine) lately() int {
+	if e.now.Sub(e.lostAt) >= conflictsIn {
+		e.lost = 0
+	}
+
+	return e.lost
+}
+
 // conflicted says whether names were lost too often of late to ask for
 // another at once.
-func (e *Engine) conflicted() bool {
-	e.conflicts = slices.DeleteFunc(e.conflicts, func(at time.Time) bool { return e.now.Sub(at) > conflictsIn })
+func (e *Engine) conflicted() bool { return e.lately() >= conflictsMany }
 
-	return len(e.conflicts) >= conflictsMany
+// loses counts a name lost to another host, and says so in the log once
+// they are too many: section 9 has a host that finds no name of its own
+// tell whoever runs it.
+func (e *Engine) loses(name []string) {
+	e.lost, e.lostAt = e.lately()+1, e.now
+
+	if e.conflicted() {
+		slog.Warn(
+			"names keep being lost to other hosts: the next is asked for five seconds later",
+			"name", strings.Join(name, "."), "lost", e.lost,
+		)
+	}
 }
 
 // probe asks for a standing's names, or takes them when it has asked
@@ -293,12 +317,12 @@ func (e *Engine) taken(stood *standing, record wire.Record, key string, local bo
 		// A name that is not this host's alone: no one having it.
 	case !stood.live && stood.sent > 0:
 		// While asking: any record of the name is someone having it.
-		e.conflicts = append(e.conflicts, e.now)
+		e.loses(record.Name)
 		e.end(stood.pub, ErrConflict)
 	case stood.live && typed:
 		// While answering: the name is asked for again, which says
 		// which of the two keeps it (section 9).
-		e.conflicts = append(e.conflicts, e.now)
+		e.loses(record.Name)
 		e.claim(stood)
 	}
 }

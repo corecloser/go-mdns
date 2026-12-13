@@ -220,11 +220,11 @@ MTU (§17), and the IP TTL of what a link sends (§11).
 | §7.1 known answers | says what it knows when it asks, if it has over half its life left; does not say what the asker knows with half of it left; learns nothing from what an asker says it knows |
 | §7.2 many known answers | marks a question cut short and sends the rest after it; waits for the rest of one |
 | §7.3, §7.4 duplicates | does not ask what was just asked, nor answer what was just answered |
-| §8.1 probing | waits up to 250 ms, then asks three times, 250 ms apart, for any record of a name that is to be its alone, asking for unicast; after fifteen conflicts in ten seconds, waits five before each try |
+| §8.1 probing | waits up to 250 ms, then asks three times, 250 ms apart, for any record of a name that is to be its alone, asking for unicast; after fifteen conflicts with no ten seconds between two, waits five before each try, until ten seconds pass without one |
 | §8.2 simultaneous probes | compares its records with a rival's as the RFC orders them; holds, or yields and asks again a second later |
 | §8.3 announcing | says its records three times, a second and then two apart, and not again without cause |
 | §8.4 updating | says a changed record again, without asking for its name again; says goodbye to what a shared record was, first |
-| §9 conflicts | goes back to asking when another host says a record of a name that is its alone, at any time; takes another name by `Rename` when it loses; logs it when a minute finds none |
+| §9 conflicts | goes back to asking when another host says a record of a name that is its alone, at any time; takes another name by `Rename` when it loses; logs each name lost from the fifteenth on |
 | §10 lifetimes | 120 seconds for what names a host, 75 minutes for the rest |
 | §10.1 goodbyes | says so, with a TTL of zero, for everything withdrawn; keeps a second what it is told goodbye for |
 | §10.2 cache flush | marks what is its alone, and says the whole set; forgets, a second later, what it heard of a set more than a second before another said it whole |

@@ -67,11 +67,13 @@ type Engine struct {
 	named  map[string][]*asking
 	sweep  *timer
 
-	// pubs is what is published; seq orders its records; conflicts is
-	// when names were lately lost.
-	pubs      []*Publication
-	seq       int
-	conflicts []time.Time
+	// pubs is what is published; seq orders its records; lost is how
+	// many names were lost with no ten seconds between two, and lostAt
+	// when the last one was.
+	pubs   []*Publication
+	seq    int
+	lost   int
+	lostAt time.Time
 }
 
 // arrival is a message read from a link.
