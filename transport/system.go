@@ -483,9 +483,12 @@ func (l *hostLink) readdress(shape found) bool {
 
 // sent says whether a packet is one the link sent a moment ago, come
 // back: from one of its own addresses and the port, with the bytes of
-// one it sent. A program on the host that says the very same within
-// two seconds is taken for the link itself, which costs nothing: it
-// said what the link had just said.
+// one it sent. What was sent is not forgotten when it first comes back:
+// a switch or a base station may hand the same packet back once more,
+// later, and that one is no more another host's than the first. So a
+// program on the host that says the very same within two seconds is
+// taken for the link itself, and a question of its that the link had
+// just asked, and holds the answer to, is not answered.
 func (l *hostLink) sent(arrived packet) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
