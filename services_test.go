@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/netip"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -460,6 +461,164 @@ func TestAServiceThatIsSomewhereElse(t *testing.T) {
 			context.DeadlineExceeded,
 		) {
 			t.Errorf("the camera, once nothing is announced on it: %v", err)
+		}
+	})
+}
+
+// A host announced for two services, each on an interface of its own,
+// is announced on both; and, when one of them ends, no longer where
+// that one alone was.
+func TestAHostOfServicesOnSeveralInterfaces(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var network mdnstest.Network
+
+		beside := peer(t, &network, "beside", wired("en0", "lan", "1"), wired("en1", "wifi", "11"))
+		places := map[string]*mdns.Peer{
+			"on the wire":  peer(t, &network, "wire", wired("en0", "lan", "3")),
+			"over the air": peer(t, &network, "air", wired("en0", "wifi", "13")),
+		}
+		garden := []netip.Addr{netip.MustParseAddr("192.0.2.40")}
+
+		// Where the host is found, of the two places.
+		found := func() map[string]bool {
+			where := map[string]bool{}
+
+			for place, from := range places {
+				switch got, err := from.LookupHost(timeout(t, 5*time.Second), "garden"); {
+				case err == nil && !slices.Equal(got, garden):
+					t.Errorf("%s, garden is at %v, want %v", place, got, garden)
+				case err == nil:
+					where[place] = true
+				case !errors.Is(err, context.DeadlineExceeded):
+					t.Errorf("%s: %v", place, err)
+				}
+			}
+
+			return where
+		}
+
+		one, err := beside.Announce(t.Context(), mdns.Service{
+			Name: "One", Type: "_rtsp._tcp", Port: 1, Host: "garden", Addrs: garden, Interfaces: mdns.On("en0"),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := found(); !reflect.DeepEqual(got, map[string]bool{"on the wire": true}) {
+			t.Errorf("with a service on the wire, its host is found %v", got)
+		}
+
+		if _, err = beside.Announce(t.Context(), mdns.Service{
+			Name: "Two", Type: "_rtsp._tcp", Port: 2, Host: "garden", Addrs: garden, Interfaces: mdns.On("en1"),
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		if got := found(); !reflect.DeepEqual(got, map[string]bool{"on the wire": true, "over the air": true}) {
+			t.Errorf("with a service on each, their host is found %v", got)
+		}
+
+		two, err := places["over the air"].Resolve(timeout(t, 5*time.Second), "Two", "_rtsp._tcp")
+		if err != nil || !slices.Equal(two.Addrs, garden) {
+			t.Errorf("the service over the air is at %v, %v; want %v", two.Addrs, err, garden)
+		}
+
+		if err = one.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		// A goodbye is taken a second after it is heard.
+		time.Sleep(2 * time.Second)
+
+		if got := found(); !reflect.DeepEqual(got, map[string]bool{"over the air": true}) {
+			t.Errorf("with the service on the wire ended, the host is found %v", got)
+		}
+	})
+}
+
+// A host brought to an interface for a second service, where another
+// host has its name: the second service is not announced, and the first
+// ends, its host being another's now.
+func TestAHostOfServicesTakenOnAnInterface(t *testing.T) {
+	t.Parallel()
+
+	camera, theirs := camera(), theirGarden()
+	camera.Interfaces = mdns.On("en0")
+
+	synctest.Test(t, func(t *testing.T) {
+		var network mdnstest.Network
+
+		kitchen := peer(t, &network, "kitchen", wired("en0", "lan", "1"), wired("en1", "wifi", "11"))
+		other := stationed(t, &network, wired("en0", "wifi", "9"))
+
+		first, err := kitchen.Announce(t.Context(), camera)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		low := camera
+		low.Name, low.Port, low.Interfaces = "Camera low", 82, mdns.On("en1")
+
+		late := make(chan error, 1)
+
+		go func() {
+			_, refused := kitchen.Announce(t.Context(), low)
+			late <- refused
+		}()
+
+		time.Sleep(100 * time.Millisecond)
+		other.say(t, "en0", theirs)
+		time.Sleep(300 * time.Millisecond)
+		other.say(t, "en0", theirs)
+
+		if err = <-late; !errors.Is(err, mdns.ErrConflict) {
+			t.Fatalf("the second service: %v, want ErrConflict", err)
+		}
+
+		<-first.Done()
+
+		if err = first.Err(); !errors.Is(err, mdns.ErrConflict) {
+			t.Errorf("the first service ended with %v, want ErrConflict", err)
+		}
+	})
+}
+
+// An Announce that ends with its context while its host is brought to
+// its interface leaves the host where it was: nothing is said of it
+// there, and the service it was announced for stands.
+func TestAHostOfServicesNotBroughtAfterAll(t *testing.T) {
+	t.Parallel()
+
+	camera := camera()
+	camera.Interfaces = mdns.On("en0")
+
+	synctest.Test(t, func(t *testing.T) {
+		var network mdnstest.Network
+
+		kitchen := peer(t, &network, "kitchen", wired("en0", "lan", "1"), wired("en1", "wifi", "11"))
+		air := stationed(t, &network, wired("en0", "wifi", "9"))
+
+		first, err := kitchen.Announce(t.Context(), camera)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		low := camera
+		low.Name, low.Port, low.Interfaces = "Camera low", 82, mdns.On("en1")
+
+		// Three questions take 750 ms at least.
+		if _, err = kitchen.Announce(timeout(t, 500*time.Millisecond), low); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("announced with %v, want the context's end", err)
+		}
+
+		if said := air.answers(time.Minute, wire.TypeA); said != 0 {
+			t.Errorf("%d addresses said over the air", said)
+		}
+
+		if err = first.Err(); err != nil {
+			t.Errorf("the first service ended with %v", err)
 		}
 	})
 }

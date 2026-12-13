@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/forkcloser/go-mdns/internal/engine"
@@ -289,12 +290,43 @@ type elsewhere struct {
 	key       string
 	addrs     []wire.Record
 	published *engine.Publication
-	users     int
+	// users is the services on it: it is announced where one of them
+	// is.
+	users []*Announcement
+	// reaching has it brought to where its services are one change at a
+	// time, so that the last to be made is the last to be said.
+	reaching sync.Mutex
+}
+
+// announcedOn says whether one of some services is announced on an
+// interface.
+func announcedOn(services []*Announcement) func(Interface) bool {
+	return func(iface Interface) bool {
+		return slices.ContainsFunc(services, func(one *Announcement) bool {
+			return one.service.Interfaces == nil || one.service.Interfaces(iface)
+		})
+	}
+}
+
+// reach brings a host announced for services to the interfaces they are
+// now announced on. What it gives is closed once the host has been said
+// where it was not, or is no longer announced at all.
+func (p *Peer) reach(host *elsewhere) <-chan struct{} {
+	host.reaching.Lock()
+	defer host.reaching.Unlock()
+
+	p.mu.Lock()
+	users := slices.Clone(host.users)
+	p.mu.Unlock()
+
+	return host.published.Reach(announcedOn(users))
 }
 
 // borrow announces a host that is not this one, at the addresses given,
-// for one more service; or again, when it already is.
-func (p *Peer) borrow(ctx context.Context, service *Service) (*elsewhere, Name, error) {
+// for one more service, on the interfaces that service is announced on.
+func (p *Peer) borrow(ctx context.Context, user *Announcement) (*elsewhere, Name, error) {
+	service := &user.service
+
 	host, err := hostName(service.Host)
 	if err != nil {
 		return nil, nil, err
@@ -317,23 +349,47 @@ func (p *Peer) borrow(ctx context.Context, service *Service) (*elsewhere, Name, 
 
 	p.mu.Lock()
 	known := p.others[host.key()]
+
+	// Counted with the look: a host given back by its last service is no
+	// longer there to be found.
+	if known != nil && sameAddresses(known.addrs, addrs) {
+		known.users = append(known.users, user)
+	}
 	p.mu.Unlock()
 
 	if known == nil {
-		published, err := p.engine.Publish(ctx, engine.Set{Records: addrs, Interfaces: service.Interfaces})
-		if err != nil {
+		var published *engine.Publication
+
+		set := engine.Set{Records: addrs, Interfaces: announcedOn([]*Announcement{user})}
+		if published, err = p.engine.Publish(ctx, set); err != nil {
 			return nil, nil, translate(err)
 		}
 
-		known = &elsewhere{key: host.key(), addrs: addrs, published: published}
-	} else if !sameAddresses(known.addrs, addrs) {
+		known = &elsewhere{key: host.key(), addrs: addrs, published: published, users: []*Announcement{user}}
+
+		p.mu.Lock()
+		p.others[known.key] = known
+		p.mu.Unlock()
+
+		return known, host, nil
+	}
+
+	if !sameAddresses(known.addrs, addrs) {
 		return nil, nil, fmt.Errorf("%w: %q is already announced at other addresses", ErrInvalid, service.Host)
 	}
 
-	p.mu.Lock()
-	known.users++
-	p.others[known.key] = known
-	p.mu.Unlock()
+	select {
+	case <-p.reach(known):
+		err = known.published.Err()
+	case <-ctx.Done():
+		err = fmt.Errorf("announcing the host %q: %w", service.Host, context.Cause(ctx))
+	}
+
+	if err != nil {
+		p.give(known, user)
+
+		return nil, nil, translate(err)
+	}
 
 	return known, host, nil
 }
@@ -362,12 +418,14 @@ func (e *elsewhere) gone() <-chan struct{} {
 	return e.published.Done()
 }
 
-// give gives back a host that was announced for a service.
-func (p *Peer) give(borrowed *elsewhere) {
+// give gives back a host that was announced for a service: it is no
+// longer announced where that service alone was, and nowhere when it
+// was the last.
+func (p *Peer) give(borrowed *elsewhere, user *Announcement) {
 	p.mu.Lock()
-	borrowed.users--
+	borrowed.users = slices.DeleteFunc(borrowed.users, func(one *Announcement) bool { return one == user })
 
-	last := borrowed.users == 0
+	last := len(borrowed.users) == 0
 	if last {
 		delete(p.others, borrowed.key)
 	}
@@ -375,7 +433,11 @@ func (p *Peer) give(borrowed *elsewhere) {
 
 	if last {
 		_ = borrowed.published.Close()
+
+		return
 	}
+
+	p.reach(borrowed)
 }
 
 func sameAddresses(one, other []wire.Record) bool {

@@ -42,19 +42,20 @@ type Set struct {
 // Publication is a Set being answered for.
 type Publication struct {
 	engine *Engine
-	// ready is closed when the set is said on every link there was when
-	// it was published, or when it ended before; done when it ended,
-	// err saying why.
-	ready chan struct{}
-	done  chan struct{}
-	err   error
+	// done is closed when it ended, err saying why.
+	done chan struct{}
+	err  error
 
-	// What follows is the loop's.
+	// What follows is the loop's, but for set's Host, which never
+	// changes.
 	set Set
 	// stands is where it stands, link by link, and first how many of the
-	// links there were at first have yet to hear it.
+	// links it waits for have yet to hear it: those there were when it
+	// was published, or when Reach last brought it to more. ready is
+	// closed when none has, or when it ended before.
 	stands map[*link]*standing
 	first  int
+	ready  chan struct{}
 	// updated is when its records were last changed and said.
 	updated time.Time
 	update  *timer
@@ -154,12 +155,14 @@ func (e *Engine) Publish(ctx context.Context, set Set) (*Publication, error) {
 		stands: map[*link]*standing{},
 	}
 
+	ready := published.ready
+
 	if err := e.do(func() { e.start(published) }); err != nil {
 		return nil, err
 	}
 
 	select {
-	case <-published.ready:
+	case <-ready:
 	case <-ctx.Done():
 		_ = published.Close()
 
@@ -250,8 +253,7 @@ func (p *Publication) Err() error {
 // Changes that come faster than ten a minute are said
 // together, as RFC 6762 section 8.4 asks.
 func (p *Publication) Update(records []wire.Record) error {
-	next := p.set
-	next.Records = slices.Clone(records)
+	next := Set{Records: slices.Clone(records), Host: p.set.Host}
 
 	if err := next.Check(); err != nil {
 		return err
@@ -266,8 +268,73 @@ func (p *Publication) Update(records []wire.Record) error {
 	return refused
 }
 
+// Reach changes which interfaces the records are answered on: nil is
+// all of them. On a link newly wanted the set is published as Publish
+// does it, and the channel is closed once it has been said on each
+// there is, or the Publication ended, which Err then says: another
+// host, or another set here, holding one of its names there ends it
+// everywhere. On a link no longer wanted the neighbours are told
+// goodbye.
+func (p *Publication) Reach(interfaces func(transport.Interface) bool) <-chan struct{} {
+	said := p.done
+
+	_ = p.engine.do(func() { said = p.engine.reach(p, interfaces) })
+
+	return said
+}
+
 func (p *Publication) wants(iface transport.Interface) bool {
 	return p.set.Interfaces == nil || p.set.Interfaces(iface)
+}
+
+// reach changes the interfaces a Publication wants, on the loop: it
+// leaves the links it no longer wants and is put on those it now does,
+// and what it gives is closed when those have heard it.
+func (e *Engine) reach(published *Publication, interfaces func(transport.Interface) bool) chan struct{} {
+	if published.ended() {
+		return published.done
+	}
+
+	published.set.Interfaces = interfaces
+
+	var wanted []*link
+
+	for _, via := range e.sorted() {
+		stood := published.stands[via]
+
+		switch {
+		case stood == nil && published.wants(via.iface):
+			wanted = append(wanted, via)
+		case stood != nil && !published.wants(via.iface):
+			e.lower(stood)
+			delete(published.stands, via)
+
+			// A link it waited for and no longer wants is waited for no
+			// more.
+			stood.heard()
+		}
+	}
+
+	// Counted before any is raised, as when it was published. What
+	// waits already waits for these too.
+	if len(wanted) > 0 && published.first == 0 {
+		published.ready = make(chan struct{})
+	}
+
+	published.first += len(wanted)
+	said := published.ready
+
+	for _, via := range wanted {
+		if published.ended() {
+			break
+		}
+
+		e.raise(published, via, true)
+	}
+
+	e.told(published)
+
+	return said
 }
 
 // start starts answering for a Publication, on every link it wants.
@@ -662,19 +729,8 @@ func (e *Engine) end(published *Publication, why error) {
 
 	e.cancel(published.update)
 
-	for via, stood := range published.stands {
-		e.cancel(stood.timer)
-
-		// What another set says here too is not gone; and what others
-		// may say too may have been said by a set that is gone, this one
-		// having said nothing yet.
-		via.goodbye(slices.DeleteFunc(slices.Clone(stood.records), func(old *owned) bool {
-			return via.kept(old, stood) || !old.given || !stood.live && old.unique()
-		}))
-
-		via.standing = slices.DeleteFunc(via.standing, func(one *standing) bool { return one == stood })
-		forget(&standing{link: via}, stood.records)
-		via.denials = nil
+	for _, stood := range published.stands {
+		e.lower(stood)
 	}
 
 	e.pubs = slices.DeleteFunc(e.pubs, func(one *Publication) bool { return one == published })
@@ -687,6 +743,25 @@ func (e *Engine) end(published *Publication, why error) {
 	}
 
 	e.told(published)
+}
+
+// lower takes a standing off its link: the neighbours are told goodbye
+// for what it said there.
+func (e *Engine) lower(stood *standing) {
+	via := stood.link
+
+	e.cancel(stood.timer)
+
+	// What another set says here too is not gone; and what others may
+	// say too may have been said by a set that is gone, this one having
+	// said nothing yet.
+	via.goodbye(slices.DeleteFunc(slices.Clone(stood.records), func(old *owned) bool {
+		return via.kept(old, stood) || !old.given || !stood.live && old.unique()
+	}))
+
+	via.standing = slices.DeleteFunc(via.standing, func(one *standing) bool { return one == stood })
+	forget(&standing{link: via}, stood.records)
+	via.denials = nil
 }
 
 // told lets those who ask for what a Publication says know that it may

@@ -57,7 +57,10 @@ type Service struct {
 	// empty is this host, at its own addresses on each link. The name
 	// is text as this host's own is, of one label or more under
 	// "local", and is claimed as it; the addresses are said as they are
-	// given, on every interface the service is announced on.
+	// given, on every interface the service is announced on. Services
+	// announced on one such host have it together: at the same
+	// addresses, and lost to them all when another host has its name on
+	// an interface one of them is announced on.
 	Host  string
 	Addrs []netip.Addr
 

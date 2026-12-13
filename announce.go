@@ -71,7 +71,7 @@ func (p *Peer) Announce(ctx context.Context, service Service) (*Announcement, er
 	var err error
 
 	if service.Host != "" {
-		announced.elsewhere, announced.target, err = p.borrow(ctx, &service)
+		announced.elsewhere, announced.target, err = p.borrow(ctx, announced)
 	} else {
 		announced.target, err = p.host(ctx)
 	}
@@ -86,7 +86,7 @@ func (p *Peer) Announce(ctx context.Context, service Service) (*Announcement, er
 
 	if err = announced.publish(ctx); err != nil {
 		if announced.elsewhere != nil {
-			p.give(announced.elsewhere)
+			p.give(announced.elsewhere, announced)
 		}
 
 		return nil, err
@@ -507,7 +507,7 @@ func (a *Announcement) end(why error) {
 	}
 
 	if a.elsewhere != nil {
-		a.peer.give(a.elsewhere)
+		a.peer.give(a.elsewhere, a)
 	}
 
 	a.peer.mu.Lock()

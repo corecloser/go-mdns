@@ -1118,6 +1118,170 @@ func TestALinkThatComesLater(t *testing.T) {
 	})
 }
 
+// A set brought to more interfaces is published on those as it was on
+// the first, and no one waits less for it; brought to fewer, it is said
+// goodbye to on those it leaves.
+func TestASetReachesOtherInterfaces(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var network mdnstest.Network
+
+		other := join(t, &network, port("eth0", lan, 2), port("eth1", wifi, 12))
+		host := open(t, engine.Config{Network: network.Host(port("en0", lan, 1), port("en1", wifi, 11))})
+		set := settled(t, host, other, engine.Set{Records: []wire.Record{address(40, true)}, Interfaces: only("en0")})
+
+		start := time.Now()
+		said := set.Reach(nil)
+
+		// Asked for three times where it was not, then said; and nothing
+		// where it already was.
+		for index := range 4 {
+			if got := other.next(); got.on != "eth1" || got.Header.Response != (index == 3) {
+				t.Fatalf("message %d on %s: %+v", index, got.on, got.Message)
+			}
+
+			// The Engine has done all it does on saying it.
+			synctest.Wait()
+
+			select {
+			case <-said:
+				if index < 3 {
+					t.Fatalf("said to have reached with message %d, %s on", index, time.Since(start))
+				}
+			default:
+				if index == 3 {
+					t.Fatal("not said to have reached once it was said")
+				}
+			}
+		}
+
+		time.Sleep(4 * time.Second)
+		other.drain()
+
+		// To one alone: goodbye on the other, at once, and no more.
+		<-set.Reach(only("en1"))
+
+		got := other.next()
+		if got.on != "eth0" || len(got.Answers) != 1 || got.Answers[0].TTL != 0 {
+			t.Fatalf("on %s: %+v; want a goodbye on eth0", got.on, got.Message)
+		}
+
+		other.quiet(t, time.Hour)
+
+		if set.Err() != nil {
+			t.Errorf("ended with %v", set.Err())
+		}
+	})
+}
+
+// A set brought to a link where another host has its name ends, as one
+// published there would not have been: everywhere.
+func TestASetReachesALinkWhereItsNameIsTaken(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var network mdnstest.Network
+
+		other := join(t, &network, port("eth0", lan, 2), port("eth1", wifi, 12))
+		host := open(t, engine.Config{Network: network.Host(port("en0", lan, 1), port("en1", wifi, 11))})
+		set := settled(t, host, other, engine.Set{Records: []wire.Record{address(40, true)}, Interfaces: only("en0")})
+
+		said := set.Reach(nil)
+
+		// The name is asked for, and another host says it has it.
+		if got := other.next(); got.on != "eth1" || got.Header.Response {
+			t.Fatalf("on %s: %+v; want the name asked for on eth1", got.on, got.Message)
+		}
+
+		other.answer(t, "eth1", address(9, true))
+
+		<-said
+
+		if err := set.Err(); !errors.Is(err, engine.ErrConflict) {
+			t.Errorf("ended with %v, want ErrConflict", err)
+		}
+
+		// And one that has ended reaches nothing.
+		<-set.Reach(only("en0"))
+
+		if err := set.Err(); !errors.Is(err, engine.ErrConflict) {
+			t.Errorf("brought elsewhere once ended, it ended with %v", err)
+		}
+	})
+}
+
+// A set taken back from a link before it was said there: what waited
+// for that waits no more, and nothing more is heard of it on the link.
+func TestASetLeavesALinkItWasReaching(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var network mdnstest.Network
+
+		other := join(t, &network, port("eth0", lan, 2), port("eth1", wifi, 12))
+		host := open(t, engine.Config{Network: network.Host(port("en0", lan, 1), port("en1", wifi, 11))})
+		set := settled(t, host, other, engine.Set{Records: []wire.Record{address(40, true)}, Interfaces: only("en0")})
+
+		said := set.Reach(nil)
+
+		if got := other.next(); got.on != "eth1" || got.Header.Response {
+			t.Fatalf("on %s: %+v; want the name asked for on eth1", got.on, got.Message)
+		}
+
+		<-set.Reach(only("en0"))
+		<-said
+
+		other.quiet(t, time.Hour)
+
+		if set.Err() != nil {
+			t.Errorf("ended with %v", set.Err())
+		}
+	})
+}
+
+// A set whose records change while it is brought to other interfaces:
+// both are done, in whichever order.
+func TestASetChangesAsItReaches(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var network mdnstest.Network
+
+		other := join(t, &network, port("eth0", lan, 2), port("eth1", wifi, 12))
+		host := open(t, engine.Config{Network: network.Host(port("en0", lan, 1), port("en1", wifi, 11))})
+		set := settled(t, host, other, engine.Set{Records: []wire.Record{address(40, true)}, Interfaces: only("en0")})
+
+		changed := make(chan error, 1)
+
+		go func() { changed <- set.Update([]wire.Record{address(41, true)}) }()
+
+		<-set.Reach(nil)
+
+		if err := <-changed; err != nil {
+			t.Fatal(err)
+		}
+
+		time.Sleep(10 * time.Second)
+		synctest.Wait()
+
+		// The last word on each link is the record as it now is.
+		last := map[string]wire.Record{}
+
+		for len(other.heard) > 0 {
+			if got := <-other.heard; got.Header.Response && len(got.Answers) > 0 {
+				last[got.on] = got.Answers[len(got.Answers)-1]
+			}
+		}
+
+		for _, on := range []string{"eth0", "eth1"} {
+			if got, want := last[on], address(41, true); got.TTL == 0 || got.Data != want.Data {
+				t.Errorf("on %s, said last: %+v", on, got)
+			}
+		}
+	})
+}
+
 // Section 8.4: records that change are said again, without asking for
 // their names again; what others may say too is said goodbye to first;
 // and not more than ten times a minute.
