@@ -1,6 +1,6 @@
 # The design
 
-This is the design of go-mdns's API, agreed before it is built. The API itself is in the
+This is the design of go-mdns's API, agreed before it was built. The API itself is in the
 packages, as Go; this document holds what the code cannot say: what the API holds itself
 to, the decisions in it and why, what it promises of the protocol, and what is left out.
 [What exists](landscape.md) says what it was designed against.
@@ -185,7 +185,8 @@ offers through one Peer:
   `false` the command leaves, as for any name that is taken. To change what is
   announced, the command is stopped and started again.
 
-For one service typed by hand, the same fields are flags, and no document is needed:
+For one service typed by hand, the same fields but `priority` and `weight` are flags, and
+no document is needed:
 `mdns announce --type _http._tcp --port 8080 --name "Kitchen display" --txt path=/`.
 
 `mdns browse`, `mdns resolve` and `mdns lookup` are the same three calls of the library,
@@ -196,8 +197,8 @@ it.
 
 ## What it promises of the protocol
 
-What a Peer does, by the section that asks for it. None of it is built yet; each line is
-what the implementation is held to, and what its tests are for. Every line was checked
+What a Peer does, by the section that asks for it. Each line is what the implementation
+is held to, and what its tests are for. Every line was checked
 against the text of the two RFCs, and four things the text asks for were missing from the
 API and were added for it: `Reconfirm` (§10.4), a choice of where to ask (§14), a link's
 MTU (§17), and the IP TTL of what a link sends (§11).
@@ -221,14 +222,14 @@ MTU (§17), and the IP TTL of what a link sends (§11).
 | §7.3, §7.4 duplicates | does not ask what was just asked, nor answer what was just answered |
 | §8.1 probing | waits up to 250 ms, then asks three times, 250 ms apart, for any record of a name that is to be its alone, asking for unicast; after fifteen conflicts in ten seconds, waits five before each try |
 | §8.2 simultaneous probes | compares its records with a rival's as the RFC orders them; holds, or yields and asks again a second later |
-| §8.3 announcing | says its records twice, a second apart, and not again without cause |
+| §8.3 announcing | says its records three times, a second and then two apart, and not again without cause |
 | §8.4 updating | says a changed record again, without asking for its name again; says goodbye to what a shared record was, first |
 | §9 conflicts | goes back to asking when another host says a record of a name that is its alone, at any time; takes another name by `Rename` when it loses; logs it when a minute finds none |
 | §10 lifetimes | 120 seconds for what names a host, 75 minutes for the rest |
 | §10.1 goodbyes | says so, with a TTL of zero, for everything withdrawn; keeps a second what it is told goodbye for |
 | §10.2 cache flush | marks what is its alone, and says the whole set; forgets, a second later, what it heard of a set more than a second before another said it whole |
 | §10.3 links | forgets what it heard on a link that goes down |
-| §10.4 failures | `Reconfirm`: asks twice, and forgets what no one confirms in ten seconds |
+| §10.4 failures | `Reconfirm`: asks three times, and forgets what no one confirms in ten seconds |
 | §10.5 failures seen | forgets what two questions of others should have brought and did not, in ten seconds, without asking itself |
 | §11 source address | sends with an IP TTL of 255; takes nothing sent to it alone from off the link |
 | §14 interfaces | defends its name on every interface, and takes another on all of them when it loses on one; keeps apart two hosts of one name on two links |
