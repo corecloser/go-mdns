@@ -1382,6 +1382,67 @@ func TestAServiceThatFindsNoOtherName(t *testing.T) {
 	})
 }
 
+// A Rename is the program's own code, and may ask the Announcement it
+// is asked for: its name, which is still the one that was taken, and a
+// change of its text. The service then goes on under the next name.
+func TestARenameThatAsksItsAnnouncement(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var (
+			network   mdnstest.Network
+			announced *mdns.Announcement
+			err       error
+		)
+
+		kitchen := peer(t, &network, "kitchen", wired("en0", "lan", "2"))
+		other := stationed(t, &network, wired("en0", "lan", "9"))
+
+		type asked struct {
+			name    string
+			updated error
+		}
+
+		answers := make(chan asked, 1)
+
+		announced, err = kitchen.Announce(t.Context(), mdns.Service{
+			Name: "Kitchen", Type: "_http._tcp", Port: 80,
+			Rename: func(string, int) (string, bool) {
+				answers <- asked{
+					name:    announced.Name(),
+					updated: announced.Update(t.Context(), mdns.TXT{{Key: "asked"}}),
+				}
+
+				return "Pantry", true
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		time.Sleep(5 * time.Second)
+
+		theirs := of(
+			[]string{"Kitchen", "_http", "_tcp", "local"}, 120, true,
+			wire.Service{Port: 81, Target: []string{"other", "local"}},
+		)
+
+		other.say(t, "en0", theirs)
+		time.Sleep(300 * time.Millisecond)
+		other.say(t, "en0", theirs)
+
+		if answer := <-answers; answer.name != "Kitchen" || answer.updated != nil {
+			t.Errorf("asked inside its Rename, the Announcement said %q and %v", answer.name, answer.updated)
+		}
+
+		time.Sleep(5 * time.Second)
+
+		if name := announced.Name(); name != "Pantry" || announced.Err() != nil {
+			t.Errorf("after its Rename the service is %q and %v", name, announced.Err())
+		}
+	})
+}
+
 // A service is announced three times, as RFC 6762 section 8.3 allows,
 // and no more than that for having been pointed at the host it already was on.
 func TestAServiceIsAnnouncedOnce(t *testing.T) {

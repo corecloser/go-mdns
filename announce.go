@@ -395,19 +395,26 @@ func (a *Announcement) install(published *engine.Publication, built int) error {
 }
 
 // renamed gives the service the name Rename answers to the one it has
-// being taken, and says no when it answers none.
+// being taken, and says no when it answers none. Rename is the
+// program's, and is asked with nothing held: it may ask the
+// Announcement anything.
 func (a *Announcement) renamed() bool {
+	a.mu.Lock()
+	a.refused++
+	taken, refused := a.name, a.refused
+	a.mu.Unlock()
+
+	next, ok := rename(a.service.Rename, taken, refused, false)
+	if !ok {
+		return false
+	}
+
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	a.refused++
+	a.name = next
 
-	next, ok := rename(a.service.Rename, a.name, a.refused, false)
-	if ok {
-		a.name = next
-	}
-
-	return ok
+	return true
 }
 
 // keep keeps the service announced: when a host turns up with its name,

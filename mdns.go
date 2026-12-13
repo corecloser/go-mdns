@@ -92,6 +92,13 @@ type Config struct {
 // claimed and whenever a host turns up later with the same one, so it is
 // also how a program learns that it was renamed.
 //
+// A service's is asked with nothing held: it may ask its Announcement
+// its name, which is still the one taken, and change its text. A host's
+// is asked while the Peer takes that name, which an Announce on the same
+// Peer may wait for: a Rename that waits for one may wait for itself.
+// So may one that closes its Peer, whose Close waits for what keeps its
+// names, a Rename under way included.
+//
 // Nil, wherever a Rename is taken, is the numbering RFC 6762 suggests: a
 // service "Name" becomes "Name (2)", then "Name (3)"; a host "name"
 // becomes "name-2", then "name-3". It never gives up.
