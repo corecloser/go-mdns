@@ -936,6 +936,221 @@ func TestANameIsDefended(t *testing.T) {
 	})
 }
 
+// What defends a name waits for nothing (section 6.3): a host that asks
+// for two names in one message, one of them held here, is answered for
+// that one at once, where the answer to any other question of several
+// waits 20 to 120 ms; and at once too when it says its message goes on,
+// where any other waits for the rest.
+func TestADefenceWaitsForNothing(t *testing.T) {
+	t.Parallel()
+
+	for what, row := range map[string]struct{ alone, cut bool }{
+		"asking all":                      {},
+		"asking for an answer of its own": {alone: true},
+		"saying there is more":            {cut: true},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				var network mdnstest.Network
+
+				other := join(t, &network, port("en0", lan, 2))
+				host := open(t, engine.Config{Network: network.Host(port("en0", lan, 1))})
+
+				settled(t, host, other, engine.Set{Records: []wire.Record{address(1, true)}})
+				time.Sleep(time.Minute)
+				other.drain()
+
+				message := wire.NewBuilder(nil, wire.Header{Truncated: row.cut}, wire.Options{})
+
+				var failed error
+
+				for _, name := range [][]string{hostName(), {"pantry", "local"}} {
+					failed = errors.Join(failed, message.Question(
+						wire.Question{Name: name, Type: wire.TypeANY, Class: wire.ClassIN, Unicast: row.alone},
+					))
+				}
+
+				if err := errors.Join(
+					failed, message.Authority(address(9, false)), message.Authority(named("pantry", 120)),
+				); err != nil {
+					t.Fatal(err)
+				}
+
+				asked := time.Now()
+
+				if err := other.link(t, "en0").Multicast(message.Bytes()); err != nil {
+					t.Fatal(err)
+				}
+
+				time.Sleep(time.Second)
+				synctest.Wait()
+
+				// To all, the record having been said a minute ago; and to
+				// the asker alone as well when it asked for that.
+				want := 1
+				if row.alone {
+					want = 2
+				}
+
+				if len(other.heard) != want {
+					t.Errorf("answered %d times, want %d", len(other.heard), want)
+				}
+
+				for len(other.heard) > 0 {
+					if told := <-other.heard; !told.at.Equal(asked) ||
+						!reflect.DeepEqual(told.Answers, []wire.Record{address(1, true)}) {
+						t.Errorf("told %s later, to all %t: %+v", told.at.Sub(asked), told.group, told.Answers)
+					}
+				}
+			})
+		})
+	}
+}
+
+// A question that comes with a record that does not answer it, of
+// another name or of another type, is no claim to the name it asks for
+// (section 6): it is answered as any question is, to all once a second.
+func TestARecordThatDoesNotAnswerIsNoClaim(t *testing.T) {
+	t.Parallel()
+
+	for what, proposed := range map[string]wire.Record{
+		"of another name": named("pantry", 120),
+		"of another type": {Name: hostName(), Class: wire.ClassIN, TTL: 120, Data: sized(1)},
+	} {
+		t.Run(what, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				var network mdnstest.Network
+
+				other := join(t, &network, port("en0", lan, 2))
+				host := open(t, engine.Config{Network: network.Host(port("en0", lan, 1))})
+
+				settled(t, host, other, engine.Set{Records: []wire.Record{address(1, true)}})
+				time.Sleep(time.Minute)
+				other.drain()
+
+				message := wire.NewBuilder(nil, wire.Header{}, wire.Options{})
+				if err := errors.Join(
+					message.Question(wire.Question{Name: hostName(), Type: wire.TypeA, Class: wire.ClassIN}),
+					message.Authority(proposed),
+				); err != nil {
+					t.Fatal(err)
+				}
+
+				if told := saidTo(
+					t,
+					other,
+					message.Bytes(),
+				); !reflect.DeepEqual(
+					told,
+					[]time.Duration{0, time.Second},
+				) {
+					t.Errorf("all told %v after the first question, want at once and a second later", told)
+				}
+			})
+		})
+	}
+}
+
+// A name is the same name in other letters: one asked for in capitals,
+// with a record proposed in others, is defended as any is, four times
+// in a second.
+func TestANameClaimedInOtherLettersIsDefended(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var network mdnstest.Network
+
+		other := join(t, &network, port("en0", lan, 2))
+		host := open(t, engine.Config{Network: network.Host(port("en0", lan, 1))})
+
+		settled(t, host, other, engine.Set{Records: []wire.Record{address(1, true)}})
+		time.Sleep(time.Minute)
+		other.drain()
+
+		theirs := address(9, false)
+		theirs.Name = []string{"KITCHEN", "LOCAL"}
+
+		message := wire.NewBuilder(nil, wire.Header{}, wire.Options{})
+		if err := errors.Join(
+			message.Question(
+				wire.Question{Name: []string{"Kitchen", "Local"}, Type: wire.TypeANY, Class: wire.ClassIN},
+			),
+			message.Authority(theirs),
+		); err != nil {
+			t.Fatal(err)
+		}
+
+		if told, want := saidTo(t, other, message.Bytes()), []time.Duration{
+			0, 250 * time.Millisecond, 500 * time.Millisecond, 750 * time.Millisecond,
+		}; !reflect.DeepEqual(told, want) {
+			t.Errorf("all told %v after the first question, want %v", told, want)
+		}
+	})
+}
+
+// What others may say too is no name to defend: asked for with a record
+// proposed, it is answered as it is to any question, after 20 to 120 ms
+// and once a second.
+func TestARecordOthersMaySayIsNotDefended(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var network mdnstest.Network
+
+		other := join(t, &network, port("en0", lan, 2))
+		host := open(t, engine.Config{Network: network.Host(port("en0", lan, 1))})
+
+		settled(t, host, other, engine.Set{Records: []wire.Record{pointer("Kitchen", 4500)}})
+		time.Sleep(time.Minute)
+		other.drain()
+
+		message := wire.NewBuilder(nil, wire.Header{}, wire.Options{})
+		if err := errors.Join(
+			message.Question(wire.Question{Name: typeName(), Type: wire.TypePTR, Class: wire.ClassIN}),
+			message.Authority(pointer("Garden", 4500)),
+		); err != nil {
+			t.Fatal(err)
+		}
+
+		told := saidTo(t, other, message.Bytes())
+		if len(told) != 2 || told[0] < 20*time.Millisecond || told[0] > 120*time.Millisecond ||
+			told[1] != told[0]+time.Second {
+			t.Errorf("all told %v after the first question, want after 20 to 120 ms and a second later", told)
+		}
+	})
+}
+
+// saidTo sends a neighbour's message four times, 250 ms apart, and is
+// how long after the first each thing it then heard came.
+func saidTo(t *testing.T, other *neighbour, message []byte) []time.Duration {
+	t.Helper()
+
+	asked := time.Now()
+
+	for range 4 {
+		if err := other.link(t, "en0").Multicast(message); err != nil {
+			t.Fatal(err)
+		}
+
+		time.Sleep(250 * time.Millisecond)
+	}
+
+	time.Sleep(time.Minute)
+	synctest.Wait()
+
+	var told []time.Duration
+
+	for len(other.heard) > 0 {
+		told = append(told, (<-other.heard).at.Sub(asked))
+	}
+
+	return told
+}
+
 // A host's name is at other addresses on each link: each interface's
 // own, said there and nowhere else (section 6.2), and said again when
 // they change (8.4). On two interfaces of one wire, a host hears itself

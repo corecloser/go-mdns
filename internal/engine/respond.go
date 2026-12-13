@@ -64,7 +64,7 @@ func (e *Engine) questioned(heard *link, arrived arrival) {
 		e.continued(heard, source, message)
 	}
 
-	planned := plan{all: true, whole: true}
+	planned := plan{all: true, whole: true, proposed: proposedIn(message.Authorities)}
 
 	// A question a message repeats is one question, and a record one
 	// answer whatever the number of questions it answers: what a message
@@ -109,22 +109,45 @@ func (e *Engine) carry(heard *link, arrived arrival, planned plan) {
 		wait = between(sharedLeast, sharedMost)
 	}
 
-	if len(planned.alone) > 0 {
-		e.after(wait, func() {
-			if e.links[heard.wire] == heard {
-				heard.respondTo(heard.still(planned.alone), arrived.from)
-			}
-		})
+	// What defends a name waits for nothing, whatever else the message
+	// asks (6.3): in a message of its own when the rest waits.
+	defence, rest := planned.alone, []*owned(nil)
+	if wait > 0 {
+		defence = slices.DeleteFunc(
+			slices.Clone(planned.alone),
+			func(record *owned) bool { return !planned.defends(record) },
+		)
+		rest = slices.DeleteFunc(slices.Clone(planned.alone), planned.defends)
 	}
 
-	if arrived.message.Header.Truncated && len(planned.answers) > 0 {
-		e.hold(heard, arrived.from.Addr().WithZone(""), planned.answers, arrived.message.Answers)
-
-		return
+	for _, part := range []struct {
+		records []*owned
+		wait    time.Duration
+	}{{defence, 0}, {rest, wait}} {
+		if len(part.records) > 0 {
+			e.after(part.wait, func() {
+				if e.links[heard.wire] == heard {
+					heard.respondTo(heard.still(part.records), arrived.from)
+				}
+			})
+		}
 	}
+
+	var held []*owned
 
 	for _, record := range planned.answers {
-		e.reply(heard, record, e.now.Add(wait), len(arrived.message.Authorities) > 0)
+		switch {
+		case planned.defends(record):
+			e.reply(heard, record, e.now, true)
+		case arrived.message.Header.Truncated:
+			held = append(held, record)
+		default:
+			e.reply(heard, record, e.now.Add(wait), false)
+		}
+	}
+
+	if len(held) > 0 {
+		e.hold(heard, arrived.from.Addr().WithZone(""), held, arrived.message.Answers)
 	}
 }
 
@@ -159,10 +182,68 @@ type plan struct {
 	answers []*owned
 	alone   []*owned
 	taken   map[taking]struct{}
+	// proposed is what the message proposes records of, and defended
+	// the records that answer a host asking for their name with what it
+	// means to say of it.
+	proposed map[offer]struct{}
+	defended map[*owned]struct{}
 	// all says every record is this host's alone, and whole that every
 	// question has an answer.
 	all   bool
 	whole bool
+}
+
+func (p *plan) defends(record *owned) bool {
+	_, defended := p.defended[record]
+
+	return defended
+}
+
+func (p *plan) defend(record *owned) {
+	if p.defended == nil {
+		p.defended = map[*owned]struct{}{}
+	}
+
+	p.defended[record] = struct{}{}
+}
+
+// offer is a name and a type a message proposes a record of; and the
+// name with any type, which a question for any is answered by.
+type offer struct {
+	name string
+	kind uint16
+}
+
+// proposedIn is what the records a message proposes are of. Made once
+// for a message: a neighbour may ask hundreds of questions in one, and
+// propose as many records.
+func proposedIn(records []wire.Record) map[offer]struct{} {
+	if len(records) == 0 {
+		return nil
+	}
+
+	offers := make(map[offer]struct{}, 2*len(records))
+
+	for _, record := range records {
+		key := nameKey(record.Name)
+		offers[offer{key, record.Type()}] = struct{}{}
+		offers[offer{key, wire.TypeANY}] = struct{}{}
+	}
+
+	return offers
+}
+
+// claims says whether the message asks a question as a host that means
+// to take the name does: with a record that answers it among what it
+// proposes (RFC 6762 section 6).
+func (p *plan) claims(question wire.Question) bool {
+	if p.proposed == nil {
+		return false
+	}
+
+	_, claimed := p.proposed[offer{nameKey(question.Name), question.Type}]
+
+	return claimed
 }
 
 // take adds what answers one question.
@@ -174,9 +255,7 @@ type plan struct {
 func (p *plan) take(heard *link, arrived arrival, question wire.Question, now time.Time, local bool) {
 	source := arrived.from.Addr().WithZone("")
 	legacy := arrived.from.Port() != transport.Port
-	// defending is answering a host that asks for a name with what it
-	// means to say of it.
-	defending := len(arrived.message.Authorities) > 0
+	claimed := p.claims(question)
 	matched := heard.matching(question)
 	p.whole = p.whole && len(matched) > 0
 
@@ -196,6 +275,11 @@ func (p *plan) take(heard *link, arrived arrival, question wire.Question, now ti
 
 		// And to a host asking for the name, always: it has 750 ms to
 		// learn that the name is taken.
+		defending := claimed && record.unique()
+		if defending {
+			p.defend(record)
+		}
+
 		defended := defending && question.Unicast && heard.neighbour(source)
 
 		p.give(record, legacy || quiet || defended, !legacy && !quiet)
