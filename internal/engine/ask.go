@@ -764,13 +764,20 @@ func (e *Engine) unanswered(name string, kind uint16, held []*entry, theirs map[
 }
 
 // passedOver counts one question the record should have been answered
-// to and was not, and says whether that makes enough of them.
+// to and was not, and says whether that makes enough of them. The one
+// that does is the one the record has ten seconds to be said after:
+// those that follow put nothing off.
 func (one *entry) passedOver(now time.Time) bool {
-	if one.missed == 0 || now.Sub(one.since) > doubt {
-		one.missed, one.since = 0, now
+	if one.missed >= unanswered {
+		return true
+	}
+
+	if now.Sub(one.since) > doubt {
+		one.missed = 0
 	}
 
 	one.missed++
+	one.since = now
 
 	return one.missed >= unanswered
 }

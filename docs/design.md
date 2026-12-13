@@ -230,7 +230,7 @@ MTU (§17), and the IP TTL of what a link sends (§11).
 | §10.2 cache flush | marks what is its alone, and says the whole set; forgets, a second later, what it heard of a set more than a second before another said it whole |
 | §10.3 links | forgets what it heard on a link that goes down |
 | §10.4 failures | `Reconfirm`: asks three times, and forgets what no one confirms in ten seconds |
-| §10.5 failures seen | forgets what two questions of others should have brought and did not, in ten seconds, without asking itself |
+| §10.5 failures seen | forgets what two questions of others, ten seconds apart at most, should have brought and did not in the ten seconds after the second, without asking itself |
 | §11 source address | sends with an IP TTL of 255; takes nothing sent to it alone from off the link |
 | §14 interfaces | defends its name on every interface, and takes another on all of them when it loses on one; keeps apart two hosts of one name on two links |
 | §15 sharing the port | shares port 5353 with the system's responder |
