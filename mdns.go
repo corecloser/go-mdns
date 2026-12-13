@@ -117,9 +117,10 @@ type Peer struct {
 	stop    context.CancelFunc
 	keeping sync.WaitGroup
 
-	// claiming is held while a host's name is asked for, so that one is
-	// asked for at a time.
-	claiming sync.Mutex
+	// claiming holds one while a host's name is asked for, so that one is
+	// asked for at a time: waited for by sending, which a call gives up
+	// when its ctx ends.
+	claiming chan struct{}
 	// mu guards what follows: whether the Peer has closed, the name
 	// held, the hosts announced for others, and the services announced.
 	// What is kept is started with it held and the Peer not closed: Close
@@ -166,7 +167,7 @@ func Open(ctx context.Context, cfg Config) (*Peer, error) {
 
 	return &Peer{
 		engine: opened, rename: cfg.Rename, addresses: cfg.Addresses, wanted: wanted,
-		life: life, stop: stop, others: map[string]*elsewhere{},
+		life: life, stop: stop, claiming: make(chan struct{}, 1), others: map[string]*elsewhere{},
 	}, nil
 }
 

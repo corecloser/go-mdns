@@ -1,6 +1,7 @@
 package mdns_test
 
 import (
+	"context"
 	"errors"
 	"net/netip"
 	"testing"
@@ -153,6 +154,121 @@ func TestAHostsNameIsHeldToText(t *testing.T) {
 		_, err = second.Announce(t.Context(), mdns.Service{Name: "Second", Type: "_http._tcp", Port: 81})
 		if !errors.Is(err, mdns.ErrConflict) {
 			t.Errorf("a host renamed to a name that is not UTF-8: %v, want ErrConflict", err)
+		}
+	})
+}
+
+// asking is a Peer whose host name another already has, with an
+// Announce under way that asks for it and whose Rename does not answer
+// until answer is closed: what that Announce ends with comes on asked.
+func asking(t *testing.T, network *mdnstest.Network) (*mdns.Peer, chan error, chan struct{}) {
+	t.Helper()
+
+	first := peer(t, network, "kitchen", wired("en0", "lan", "1"))
+
+	if _, err := first.Announce(
+		t.Context(),
+		mdns.Service{Name: "First", Type: "_http._tcp", Port: 80},
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	renaming := make(chan struct{}, 1)
+	asked, answer := make(chan error, 1), make(chan struct{})
+
+	second, err := mdns.Open(t.Context(), mdns.Config{
+		Network: network.Host(wired("en0", "lan", "2")), Hostname: "kitchen",
+		Rename: func(string, int) (string, bool) {
+			select {
+			case renaming <- struct{}{}:
+			default:
+			}
+
+			<-answer
+
+			return "pantry", true
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	go func() {
+		_, failed := second.Announce(t.Context(), mdns.Service{Name: "Second", Type: "_http._tcp", Port: 81})
+		asked <- failed
+	}()
+
+	<-renaming
+
+	return second, asked, answer
+}
+
+// The host's name is asked for by one Announce at a time. One that waits
+// for another to be done asking ends with its ctx, as one that asks
+// does, and the one it waited for goes on.
+func TestAnAnnounceThatWaitsItsTurnEndsWithItsContext(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var network mdnstest.Network
+
+		second, asked, answer := asking(t, &network)
+
+		t.Cleanup(func() { _ = second.Close() })
+
+		waiting, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+
+		began := time.Now()
+
+		_, err := second.Announce(waiting, mdns.Service{Name: "Third", Type: "_http._tcp", Port: 82})
+		if waited := time.Since(began); !errors.Is(err, context.DeadlineExceeded) || waited != 10*time.Second {
+			t.Errorf("an Announce with ten seconds ended after %v with %v", waited, err)
+		}
+
+		close(answer)
+
+		if err = <-asked; err != nil || second.Hostname() != "pantry.local" {
+			t.Errorf("the Announce that was asking ended with %v, the host %q", err, second.Hostname())
+		}
+	})
+}
+
+// One that waits its turn on a Peer that is closed ends with ErrClosed,
+// without waiting for the one ahead of it.
+func TestAnAnnounceThatWaitsItsTurnEndsWithItsPeer(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var network mdnstest.Network
+
+		second, asked, answer := asking(t, &network)
+
+		waited := make(chan error, 1)
+
+		go func() {
+			_, failed := second.Announce(t.Context(), mdns.Service{Name: "Third", Type: "_http._tcp", Port: 82})
+			waited <- failed
+		}()
+
+		synctest.Wait()
+
+		closed := make(chan error, 1)
+
+		go func() { closed <- second.Close() }()
+
+		if err := <-waited; !errors.Is(err, mdns.ErrClosed) {
+			t.Errorf("an Announce that waited its turn on a Peer being closed ended with %v", err)
+		}
+
+		close(answer)
+
+		if err := <-asked; !errors.Is(err, mdns.ErrClosed) {
+			t.Errorf("the Announce that was asking on a Peer being closed ended with %v", err)
+		}
+
+		if err := <-closed; err != nil {
+			t.Errorf("the Peer closed with %v", err)
 		}
 	})
 }

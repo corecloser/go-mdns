@@ -141,8 +141,12 @@ func (p *Peer) settled(ctx context.Context) (*claim, error) {
 // host is the name the host holds, claimed now if it was not yet: asked
 // for on every link, and another tried when it is taken.
 func (p *Peer) host(ctx context.Context) (Name, error) {
-	p.claiming.Lock()
-	defer p.claiming.Unlock()
+	done, err := p.claims(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	defer done()
 
 	p.mu.Lock()
 	held := p.held
@@ -152,7 +156,7 @@ func (p *Peer) host(ctx context.Context) (Name, error) {
 		return Name{held.label, local}, nil
 	}
 
-	held, err := p.claim(ctx, p.wanted, 0)
+	held, err = p.claim(ctx, p.wanted, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -174,6 +178,20 @@ func (p *Peer) host(ctx context.Context) (Name, error) {
 	}
 
 	return Name{held.label, local}, nil
+}
+
+// claims waits for its turn to ask for a host's name, which is one's at
+// a time, for as long as ctx lasts and the Peer does. What it returns
+// gives the turn back.
+func (p *Peer) claims(ctx context.Context) (func(), error) {
+	select {
+	case p.claiming <- struct{}{}:
+		return func() { <-p.claiming }, nil
+	case <-p.life.Done():
+		return nil, ErrClosed
+	case <-ctx.Done():
+		return nil, fmt.Errorf("waiting to ask for a host's name: %w", context.Cause(ctx))
+	}
 }
 
 // claim publishes the host's addresses under a name, and under the next
@@ -251,10 +269,14 @@ func (p *Peer) reclaim(lost *claim) (held *claim, closing bool) {
 		return nil, false
 	}
 
-	p.claiming.Lock()
-	defer p.claiming.Unlock()
+	done, err := p.claims(p.life)
+	if err != nil {
+		return nil, true
+	}
 
-	held, err := p.claim(p.life, next, lost.refused+1)
+	defer done()
+
+	held, err = p.claim(p.life, next, lost.refused+1)
 	if err != nil {
 		return nil, !errors.Is(err, ErrConflict)
 	}
@@ -286,8 +308,12 @@ func (p *Peer) borrow(ctx context.Context, service *Service) (*elsewhere, Name, 
 		})
 	}
 
-	p.claiming.Lock()
-	defer p.claiming.Unlock()
+	done, err := p.claims(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	defer done()
 
 	p.mu.Lock()
 	known := p.others[host.key()]
