@@ -131,7 +131,12 @@ type found struct {
 // look brings the links to what the host's interfaces now are, and
 // tells of each that came, changed or went.
 func (w *watch) look() {
-	now := interfaces()
+	// What could not be looked at has not gone: its links stay as they
+	// are until a look that can be made.
+	now, unseen, seen := interfaces()
+	if !seen {
+		return
+	}
 
 	w.mu.Lock()
 
@@ -141,6 +146,7 @@ func (w *watch) look() {
 		shape, still := now[place]
 
 		switch {
+		case slices.Contains(unseen, place.index):
 		case !still || shape.iface != link.iface || w.sockets[place.family] == nil:
 			link.end()
 			delete(w.links, place)
@@ -189,13 +195,17 @@ func (w *watch) look() {
 }
 
 // interfaces is the host's interfaces that Multicast DNS is spoken on,
-// each for the families it has an address of.
-func interfaces() map[where]found {
+// each for the families it has an address of; the numbers of those
+// whose addresses could not be looked at; and whether the interfaces
+// could be at all.
+func interfaces() (map[where]found, []int, bool) {
+	var unseen []int
+
 	usable := map[where]found{}
 
 	all, err := net.Interfaces()
 	if err != nil {
-		return usable
+		return nil, nil, false
 	}
 
 	for _, one := range all {
@@ -205,7 +215,14 @@ func interfaces() map[where]found {
 			continue
 		}
 
-		for _, prefix := range prefixes(&one) {
+		addrs, seen := prefixes(&one)
+		if !seen {
+			unseen = append(unseen, one.Index)
+
+			continue
+		}
+
+		for _, prefix := range addrs {
 			place := where{index: one.Index, family: IPv6}
 			if prefix.Addr().Is4() {
 				place.family = IPv4
@@ -218,14 +235,15 @@ func interfaces() map[where]found {
 		}
 	}
 
-	return usable
+	return usable, unseen, true
 }
 
-// prefixes is an interface's addresses, each with the prefix it is on.
-func prefixes(one *net.Interface) []netip.Prefix {
+// prefixes is an interface's addresses, each with the prefix it is on;
+// and whether they could be looked at.
+func prefixes(one *net.Interface) ([]netip.Prefix, bool) {
 	addrs, err := one.Addrs()
 	if err != nil {
-		return nil
+		return nil, false
 	}
 
 	var found []netip.Prefix
@@ -242,7 +260,7 @@ func prefixes(one *net.Interface) []netip.Prefix {
 		}
 	}
 
-	return found
+	return found, true
 }
 
 // read hands each packet a socket receives to the link of the interface

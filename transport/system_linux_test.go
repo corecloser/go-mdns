@@ -86,3 +86,59 @@ func TestAPacketToAnotherGroupIsNotToAll(t *testing.T) {
 		_ = joined.Close()
 	}
 }
+
+// A look at the host's interfaces that cannot be made is no word that
+// they went: with no file descriptor to be had to ask the system with,
+// the links stay as they are.
+//
+//nolint:paralleltest // the limit it takes away is the whole program's
+func TestALookThatCannotBeMadeTakesNoLinkDown(t *testing.T) {
+	watching := run(t)
+
+	if len(watching.links) == 0 {
+		unablef(t, "the host has no interface that carries multicast")
+	}
+
+	var limit syscall.Rlimit
+	if err := syscall.Getrlimit(syscall.RLIMIT_NOFILE, &limit); err != nil {
+		t.Fatal(err)
+	}
+
+	none := limit
+	none.Cur = 0
+
+	if err := syscall.Setrlimit(syscall.RLIMIT_NOFILE, &none); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = syscall.Setrlimit(syscall.RLIMIT_NOFILE, &limit) })
+
+	// What the test stands on: the interfaces cannot be listed now.
+	_, listing := net.Interfaces()
+
+	// The time of two looks, and more.
+	var down []string
+
+	for over := time.After(5 * time.Second); over != nil; {
+		select {
+		case event := <-watching.later:
+			if event.Change == transport.Down {
+				down = append(down, event.Link.Interface().Name)
+			}
+		case <-over:
+			over = nil
+		}
+	}
+
+	if err := syscall.Setrlimit(syscall.RLIMIT_NOFILE, &limit); err != nil {
+		t.Fatal(err)
+	}
+
+	if listing == nil {
+		t.Fatal("the interfaces could be listed with no file descriptor to be had")
+	}
+
+	if len(down) > 0 {
+		t.Errorf("links went down whose interfaces had not gone: %v", down)
+	}
+}
