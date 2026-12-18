@@ -35,7 +35,8 @@ type Query struct {
 	Unresolved bool
 
 	// Interfaces says which interfaces to ask on, of those the Peer is
-	// on: On("en0"), or any rule. Nil is all of them.
+	// on: On("en0"), or any rule as Config.Interfaces has one. Nil is
+	// all of them.
 	Interfaces func(Interface) bool
 }
 
