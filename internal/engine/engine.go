@@ -20,8 +20,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/forkcloser/go-mdns/internal/wire"
-	"github.com/forkcloser/go-mdns/transport"
+	"go.farcloser.world/mdns/internal/wire"
+	"go.farcloser.world/mdns/transport"
 )
 
 // What can go wrong.

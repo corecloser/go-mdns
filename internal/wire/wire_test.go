@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/forkcloser/go-mdns/internal/wire"
+	"go.farcloser.world/mdns/internal/wire"
 )
 
 // The names of a service, its instance and the host it is on.

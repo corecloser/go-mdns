@@ -13,9 +13,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/forkcloser/go-mdns"
-	"github.com/forkcloser/go-mdns/internal/wire"
-	"github.com/forkcloser/go-mdns/mdnstest"
+	"go.farcloser.world/mdns"
+	"go.farcloser.world/mdns/internal/wire"
+	"go.farcloser.world/mdns/mdnstest"
 )
 
 // wired is an interface on a wire, at 192.0.2.last.

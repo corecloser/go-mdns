@@ -296,12 +296,12 @@ is then opened on a `Network` of the program's own.
 
 What is known not to be done is in the tracker, each with what done looks like:
 
-- [Unicast answers beside a system responder](https://github.com/forkcloser/go-mdns/issues/12)
+- [Unicast answers beside a system responder](https://github.com/corecloser/go-mdns/issues/12)
   (RFC 6762 §15.1).
-- [No conformance run](https://github.com/forkcloser/go-mdns/issues/13) against a
+- [No conformance run](https://github.com/corecloser/go-mdns/issues/13) against a
   reference responder or a test suite.
-- [Only the wire parser is fuzzed](https://github.com/forkcloser/go-mdns/issues/15).
-- [Which IPv6 addresses are announced](https://github.com/forkcloser/go-mdns/issues/16).
+- [Only the wire parser is fuzzed](https://github.com/corecloser/go-mdns/issues/15).
+- [Which IPv6 addresses are announced](https://github.com/corecloser/go-mdns/issues/16).
 
 [6762]: https://www.rfc-editor.org/rfc/rfc6762
 [6763]: https://www.rfc-editor.org/rfc/rfc6763

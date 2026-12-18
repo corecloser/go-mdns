@@ -1,5 +1,5 @@
-module github.com/forkcloser/go-mdns
+module go.farcloser.world/mdns
 
 go 1.27.0
 
-require github.com/forkcloser/go-xos v1.0.0-rc.1
+require go.farcloser.world/xos v1.0.0-rc.1.0.20261218041943-1ef59e0080c0

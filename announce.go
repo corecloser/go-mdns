@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/forkcloser/go-mdns/internal/engine"
-	"github.com/forkcloser/go-mdns/internal/wire"
+	"go.farcloser.world/mdns/internal/engine"
+	"go.farcloser.world/mdns/internal/wire"
 )
 
 // Announcement is a service being announced.

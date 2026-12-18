@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/forkcloser/go-mdns"
-	"github.com/forkcloser/go-mdns/mdnstest"
+	"go.farcloser.world/mdns"
+	"go.farcloser.world/mdns/mdnstest"
 )
 
 // A record given as its bytes is held to what a record of its type

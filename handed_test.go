@@ -10,9 +10,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/forkcloser/go-mdns"
-	"github.com/forkcloser/go-mdns/internal/wire"
-	"github.com/forkcloser/go-mdns/mdnstest"
+	"go.farcloser.world/mdns"
+	"go.farcloser.world/mdns/internal/wire"
+	"go.farcloser.world/mdns/mdnstest"
 )
 
 // What a Browse hands over can be handed back. Another host may

@@ -10,7 +10,7 @@ It implements the protocol whole: a responder that asks for its names before it 
 them and defends them after, a browser that keeps what it hears for as long as it was
 told to, over IPv4 and IPv6, on every interface of the host and knowing which, on Linux,
 macOS and Windows alike. The library imports nothing but Go's standard library; the
-module's one requirement, [go-xos](https://github.com/forkcloser/go-xos), is the `mdns`
+module's one requirement, [go-xos](https://github.com/corecloser/go-xos), is the `mdns`
 command's, which reads the document it is given through it.
 
 ```go
@@ -56,7 +56,7 @@ no run of a conformance suite.
 A service that cannot speak the protocol itself is announced by a program run beside it:
 
 ```bash
-go install github.com/forkcloser/go-mdns/cmd/mdns@latest
+go install go.farcloser.world/mdns/cmd/mdns@latest
 ```
 
 ```bash

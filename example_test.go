@@ -6,8 +6,8 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/forkcloser/go-mdns"
-	"github.com/forkcloser/go-mdns/mdnstest"
+	"go.farcloser.world/mdns"
+	"go.farcloser.world/mdns/mdnstest"
 )
 
 // A service announced for as long as a program runs.

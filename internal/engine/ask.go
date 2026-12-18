@@ -10,8 +10,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/forkcloser/go-mdns/internal/wire"
-	"github.com/forkcloser/go-mdns/transport"
+	"go.farcloser.world/mdns/internal/wire"
+	"go.farcloser.world/mdns/transport"
 )
 
 // Question is what is asked: the records of a type that a name has.

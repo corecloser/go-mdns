@@ -7,8 +7,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/forkcloser/go-mdns/internal/command"
-	"github.com/forkcloser/go-mdns/mdnstest"
+	"go.farcloser.world/mdns/internal/command"
+	"go.farcloser.world/mdns/mdnstest"
 )
 
 // The command announces until it is told to stop, and has then done

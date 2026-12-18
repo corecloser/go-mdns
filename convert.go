@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/forkcloser/go-mdns/internal/wire"
+	"go.farcloser.world/mdns/internal/wire"
 )
 
 // recordOf is a record read from the network, in this package's words.

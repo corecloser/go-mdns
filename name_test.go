@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/forkcloser/go-mdns"
+	"go.farcloser.world/mdns"
 )
 
 func TestNamesAreRead(t *testing.T) {

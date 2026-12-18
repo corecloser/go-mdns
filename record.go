@@ -5,8 +5,8 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/forkcloser/go-mdns/internal/engine"
-	"github.com/forkcloser/go-mdns/internal/wire"
+	"go.farcloser.world/mdns/internal/engine"
+	"go.farcloser.world/mdns/internal/wire"
 )
 
 // Type is a record's type, as DNS numbers them.
