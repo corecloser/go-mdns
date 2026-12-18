@@ -53,6 +53,10 @@ type link struct {
 	// was said when that one was.
 	lately map[string]time.Time
 	swept  time.Time
+	// spared counts the answers said to an address alone since
+	// sparedAt, a second at a time.
+	spared   map[netip.Addr]int
+	sparedAt time.Time
 }
 
 // linked takes a link that came up, changed or went down.
