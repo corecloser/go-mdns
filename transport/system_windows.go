@@ -73,6 +73,35 @@ const (
 	indexSize  = 4
 )
 
+// departure is what tells the system the interface a packet leaves by
+// and the address it leaves from: the same it says of one that came in.
+// With no address, the system chooses one.
+func departure(family Family, index int, from netip.Addr) []byte {
+	level, kind, size := uint32(syscall.IPPROTO_IP), uint32(cmsgPacketInfo4), addr4Size
+	if family == IPv6 {
+		level, kind, size = syscall.IPPROTO_IPV6, cmsgPacketInfo6, addr6Size
+	}
+
+	length := headerSize + size + indexSize
+	said := make([]byte, (length+word-1)/word*word)
+
+	if word == 8 {
+		binary.NativeEndian.PutUint64(said, uint64(length)) // #nosec G115 -- a few bytes
+	} else {
+		binary.NativeEndian.PutUint32(said, uint32(length)) // #nosec G115 -- a few bytes
+	}
+
+	binary.NativeEndian.PutUint32(said[word:], level)
+	binary.NativeEndian.PutUint32(said[word+4:], kind)
+	binary.NativeEndian.PutUint32(said[headerSize+size:], uint32(index)) // #nosec G115 -- an interface's index
+
+	if from.IsValid() {
+		copy(said[headerSize:], from.AsSlice())
+	}
+
+	return said
+}
+
 // arrival is the interface a packet came in on and the address it was
 // sent to, from what the system says of it.
 func arrival(family Family, oob []byte) (int, netip.Addr, bool) {

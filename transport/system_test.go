@@ -287,3 +287,125 @@ func unablef(t *testing.T, format string, args ...any) {
 
 	t.Skipf(format, args...)
 }
+
+// What a link says to one address gets there: a resolver at an address
+// of the link's interface, on a port of its own, hears it from port 5353
+// and from an address of the host. Which one is not held: the resolver
+// is at an address of the host itself, the one place a test has for it,
+// and what gets there inside the host may come from an address of
+// another interface, as it does to a Docker bridge's own on Linux.
+func TestALinkSpeaksToOneAddress(t *testing.T) {
+	t.Parallel()
+
+	running := run(t)
+
+	if len(running.links) == 0 {
+		unablef(t, "the host has no interface that carries multicast")
+	}
+
+	every, err := net.InterfaceAddrs()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var hosts []netip.Addr
+
+	for _, one := range every {
+		if has, err := netip.ParsePrefix(one.String()); err == nil {
+			hosts = append(hosts, has.Addr().Unmap())
+		}
+	}
+
+	for at, link := range running.links {
+		for _, prefix := range link.Addrs() {
+			local := prefix.Addr()
+
+			// A link-local address is one of an interface.
+			zone := ""
+			if local.Is6() && local.IsLinkLocalUnicast() {
+				zone = link.Interface().Name
+			}
+
+			resolver, err := net.ListenUDP("udp", net.UDPAddrFromAddrPort(netip.AddrPortFrom(local.WithZone(zone), 0)))
+			if err != nil {
+				t.Errorf("a resolver at %s on %s: %v", local, link.Interface().Name, err)
+
+				continue
+			}
+
+			said := question(t)
+			port := netip.MustParseAddrPort(resolver.LocalAddr().String()).Port()
+
+			err = link.Unicast(said, netip.AddrPortFrom(local, port))
+			refused(t, err)
+
+			if err != nil {
+				t.Errorf("sending to %s on %s for family %d: %v", local, link.Interface().Name, at.family, err)
+			}
+
+			buf := make([]byte, transport.MaxPacket)
+			_ = resolver.SetReadDeadline(time.Now().Add(3 * time.Second))
+
+			size, from, err := resolver.ReadFromUDPAddrPort(buf)
+			_ = resolver.Close()
+
+			own := slices.Contains(hosts, from.Addr().Unmap().WithZone(""))
+
+			if err != nil || !bytes.Equal(buf[:size], said) || from.Port() != transport.Port || !own {
+				t.Errorf("at %s on %s for family %d: read %v, the packet %t, from %s",
+					local, link.Interface().Name, at.family, err, bytes.Equal(buf[:size], said), from)
+			}
+		}
+	}
+}
+
+// And by no other: a resolver the host reaches by another interface
+// than a link's, the loopback one, which is no link's, hears nothing of
+// what that link says to it, whatever the host's routes.
+func TestALinkSpeaksByItsInterfaceAlone(t *testing.T) {
+	t.Parallel()
+
+	running := run(t)
+
+	if len(running.links) == 0 {
+		unablef(t, "the host has no interface that carries multicast")
+	}
+
+	for at, link := range running.links {
+		local := netip.AddrFrom4([4]byte{127, 0, 0, 1})
+		if at.family == transport.IPv6 {
+			local = netip.IPv6Loopback()
+		}
+
+		// macOS keeps its route to an IPv4 address of the host itself
+		// whatever interface a packet is to leave by: this resolver
+		// tells nothing there.
+		if runtime.GOOS == "darwin" && at.family == transport.IPv4 {
+			continue
+		}
+
+		resolver, err := net.ListenUDP("udp", net.UDPAddrFromAddrPort(netip.AddrPortFrom(local, 0)))
+		if err != nil {
+			t.Logf("no resolver at %s: %v", local, err)
+
+			continue
+		}
+
+		said := question(t)
+		port := netip.MustParseAddrPort(resolver.LocalAddr().String()).Port()
+
+		// Refused, or sent where no one is: the system's to choose.
+		sent := link.Unicast(said, netip.AddrPortFrom(local, port))
+
+		buf := make([]byte, transport.MaxPacket)
+		_ = resolver.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+
+		size, from, err := resolver.ReadFromUDPAddrPort(buf)
+		_ = resolver.Close()
+
+		if err == nil && bytes.Equal(buf[:size], said) {
+			t.Errorf("on %s for family %d: what was said to %s arrived there, from %s (the send returned %v)",
+				link.Interface().Name, at.family, local, from, sent)
+		}
+	}
+}

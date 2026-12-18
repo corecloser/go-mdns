@@ -412,7 +412,15 @@ func (l *hostLink) Unicast(p []byte, dest netip.AddrPort) error {
 		addr = addr.WithZone(l.iface.Name)
 	}
 
-	_, err := l.socket.conn.WriteToUDPAddrPort(p, netip.AddrPortFrom(addr, dest.Port()))
+	// By this link's interface, whatever the routing table has for the
+	// address: an address that is not reached by it is not sent to, but
+	// for one of the host itself, which the system reaches inside the
+	// host. The address to send from is said too, for an address the
+	// link has a prefix for: left out, Windows sends to one of the host
+	// itself from none.
+	_, _, err := l.socket.conn.WriteMsgUDPAddrPort(
+		p, departure(l.family, l.iface.Index, l.source(dest.Addr())), netip.AddrPortFrom(addr, dest.Port()),
+	)
 	if err != nil {
 		return fmt.Errorf("sending on %s: %w", l.iface.Name, err)
 	}
@@ -424,6 +432,27 @@ func (l *hostLink) Close() error {
 	l.end()
 
 	return nil
+}
+
+// source is the address of the link that what is said to an address
+// leaves from: the one whose prefix holds it, the narrowest when more
+// than one does. It is none where no prefix does: the system then
+// chooses.
+func (l *hostLink) source(dest netip.Addr) netip.Addr {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	dest = dest.Unmap().WithZone("")
+
+	var held netip.Prefix
+
+	for _, prefix := range l.addrs {
+		if prefix.Contains(dest) && (!held.IsValid() || prefix.Bits() > held.Bits()) {
+			held = prefix
+		}
+	}
+
+	return held.Addr()
 }
 
 // end leaves the group, when the link had joined it, and closes the
