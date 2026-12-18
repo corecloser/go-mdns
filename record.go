@@ -3,6 +3,7 @@ package mdns
 import (
 	"context"
 	"net/netip"
+	"slices"
 	"time"
 
 	"go.farcloser.world/mdns/internal/engine"
@@ -127,8 +128,9 @@ type Answer struct {
 // Ask tells handle of the records that answer a question: first those
 // the Peer already knows, each as found, and then each as it is found or
 // lost, until ctx ends. A record does not change, another takes its
-// place; an answer is changed when the interfaces it is heard on are. It asks as Browse does, and returns as Browse
-// does. It is what
+// place; an answer is changed when the interfaces it is heard on are.
+// What handle is given is its own, as with Browse. It asks as Browse
+// does, and returns as Browse does. It is what
 // Browse, Resolve, LookupHost and ServiceTypes are made of, and is there
 // for what they have no word for: a reverse lookup, a record of another
 // type.
@@ -140,7 +142,7 @@ func (p *Peer) Ask(ctx context.Context, question Question, handle func(Change, A
 	asked := engine.Question{Name: question.Name, Type: uint16(question.Type), Interfaces: question.Interfaces}
 
 	return translate(p.engine.Ask(ctx, asked, func(change engine.Change, answer engine.Answer) {
-		handle(Change(change), Answer{Record: recordOf(answer.Record), Interfaces: answer.Interfaces})
+		handle(Change(change), Answer{Record: recordOf(answer.Record), Interfaces: slices.Clone(answer.Interfaces)})
 	}))
 }
 

@@ -50,7 +50,8 @@ type Announcement struct {
 // on the links there are, under the name it ended with, which Name
 // gives; or with ErrConflict when Rename gave up, ErrInvalid for a
 // service that does not validate, or ctx's error, the service then
-// withdrawn.
+// withdrawn. The service is copied: what the program gave stays its
+// own to change, and changes nothing of what is announced.
 //
 // From then on the Peer answers for the service, defends its name,
 // announces it on links that come up, and renames it should a host turn
@@ -61,6 +62,13 @@ func (p *Peer) Announce(ctx context.Context, service Service) (*Announcement, er
 	if err := service.Validate(); err != nil {
 		return nil, err
 	}
+
+	// Kept for as long as it is announced: the program's own may change.
+	service.Text, service.Subtypes, service.Addrs = service.Text.own(), slices.Clone(
+		service.Subtypes,
+	), slices.Clone(
+		service.Addrs,
+	)
 
 	label, proto, _ := serviceType(service.Type)
 	announced := &Announcement{
@@ -186,7 +194,7 @@ func (a *Announcement) Update(ctx context.Context, text TXT) error {
 		return ErrClosed
 	}
 
-	a.text = slices.Clone(text)
+	a.text = text.own()
 	a.changes++
 
 	err := a.published.Update(a.records())
