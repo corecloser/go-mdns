@@ -3,6 +3,7 @@ package mdns
 import (
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 )
@@ -300,6 +301,20 @@ func (t TXT) Validate() error {
 	}
 
 	return nil
+}
+
+// own is the text sharing nothing with this one.
+func (t TXT) own() TXT {
+	if t == nil {
+		return nil
+	}
+
+	owned := make(TXT, len(t))
+	for index, entry := range t {
+		owned[index] = Entry{Key: entry.Key, Value: slices.Clone(entry.Value)}
+	}
+
+	return owned
 }
 
 // size is how many bytes an entry is on the wire, its length byte aside:

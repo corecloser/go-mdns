@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"time"
 
 	"go.farcloser.world/mdns/internal/engine"
@@ -115,7 +116,8 @@ func (c Change) String() string {
 // ask things of the Peer. Each carries the instance whole, as it stands
 // after the change, or for one lost as it last stood, so that one
 // applied twice does no harm; a handle that is slow is told where
-// things stand, not every step they took to get there.
+// things stand, not every step they took to get there. What handle is
+// given is its own, to keep and to write to.
 //
 // An instance is found once its SRV and TXT records are known on some
 // interface; changed when they, its host's addresses or the interfaces
@@ -307,7 +309,10 @@ func (p *Peer) ServiceTypes(ctx context.Context, handle func(Change, ServiceType
 		// Only the two labels of the type count; what follows is the
 		// domain it was asked in.
 		if pointer, ok := answer.Record.Data.(wire.Pointer); ok && len(pointer.Target) > 2 {
-			handle(Change(change), ServiceType{Type: Name(pointer.Target[:2]).String(), Interfaces: answer.Interfaces})
+			handle(
+				Change(change),
+				ServiceType{Type: Name(pointer.Target[:2]).String(), Interfaces: slices.Clone(answer.Interfaces)},
+			)
 		}
 	}))
 }

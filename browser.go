@@ -362,12 +362,12 @@ func (b *browser) tell(handle func(Change, Instance)) {
 
 		switch {
 		case !known:
-			handle(Lost, before)
+			handle(Lost, before.own())
 			delete(b.told, ident)
 
 			continue
 		case !sameInstance(before, now):
-			handle(Changed, now)
+			handle(Changed, now.own())
 		}
 
 		b.told[ident] = now
@@ -378,7 +378,7 @@ func (b *browser) tell(handle func(Change, Instance)) {
 
 	for _, ident := range order {
 		if _, told := b.told[ident]; !told {
-			handle(Found, stand[ident])
+			handle(Found, stand[ident].own())
 			b.told[ident] = stand[ident]
 			b.telling = append(b.telling, ident)
 		}
@@ -518,6 +518,15 @@ func sortedKeys(answers map[string]engine.Answer) []string {
 	slices.Sort(keys)
 
 	return keys
+}
+
+// own is the instance sharing nothing with this one: what a handler is
+// given is its own to keep and to write to, and what it was told is
+// kept here to tell what changes.
+func (i Instance) own() Instance {
+	i.Interfaces, i.Addrs, i.Text = slices.Clone(i.Interfaces), slices.Clone(i.Addrs), i.Text.own()
+
+	return i
 }
 
 // sameInstance says whether two instances are told the same.

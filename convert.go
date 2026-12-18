@@ -10,8 +10,10 @@ import (
 )
 
 // recordOf is a record read from the network, in this package's words.
+// It shares nothing with what it was read from: what is handed to a
+// program is the program's to keep and to write to.
 func recordOf(read wire.Record) Record {
-	return Record{Name: read.Name, TTL: time.Duration(read.TTL) * time.Second, Data: dataOf(read.Data)}
+	return Record{Name: slices.Clone(read.Name), TTL: time.Duration(read.TTL) * time.Second, Data: dataOf(read.Data)}
 }
 
 // dataOf is a record's data in this package's words: the types it has a
@@ -21,7 +23,7 @@ func dataOf(read wire.Data) Data {
 	case wire.Address:
 		return Addr{Addr: data.Addr}
 	case wire.Service:
-		return SRV{Priority: data.Priority, Weight: data.Weight, Port: data.Port, Target: data.Target}
+		return SRV{Priority: data.Priority, Weight: data.Weight, Port: data.Port, Target: slices.Clone(data.Target)}
 	case wire.Text:
 		return textOf(data)
 	case wire.NSEC:
@@ -30,12 +32,12 @@ func dataOf(read wire.Data) Data {
 			types[index] = Type(kind)
 		}
 
-		return NSEC{Next: data.Next, Types: types}
+		return NSEC{Next: slices.Clone(data.Next), Types: types}
 	case wire.Opaque:
-		return Raw{Kind: Type(data.Kind), Bytes: data.Bytes}
+		return Raw{Kind: Type(data.Kind), Bytes: slices.Clone(data.Bytes)}
 	case wire.Pointer:
 		if data.Type() == wire.TypePTR {
-			return PTR{Target: data.Target}
+			return PTR{Target: slices.Clone(data.Target)}
 		}
 	}
 
@@ -96,7 +98,7 @@ func (r Record) wire() (wire.Record, error) {
 	}
 
 	return wire.Record{
-		Name:  r.Name,
+		Name:  slices.Clone(r.Name),
 		Class: wire.ClassIN,
 		TTL:   uint32(min(seconds, maxTTL)), // #nosec G115 -- at most maxTTL
 		Data:  data,
@@ -116,13 +118,13 @@ func wireData(written Data) (wire.Data, error) {
 
 		return wire.Address{Addr: data.Addr.WithZone("")}, nil
 	case PTR:
-		return wire.Pointer{Target: data.Target}, data.Target.Validate()
+		return wire.Pointer{Target: slices.Clone(data.Target)}, data.Target.Validate()
 	case SRV:
 		return wire.Service{
 			Priority: data.Priority,
 			Weight:   data.Weight,
 			Port:     data.Port,
-			Target:   data.Target,
+			Target:   slices.Clone(data.Target),
 		}, data.Target.Validate()
 	case TXT:
 		return data.wire(), data.Validate()
@@ -132,7 +134,7 @@ func wireData(written Data) (wire.Data, error) {
 			types[index] = uint16(kind)
 		}
 
-		return wire.NSEC{Next: data.Next, Types: types}, data.Next.Validate()
+		return wire.NSEC{Next: slices.Clone(data.Next), Types: types}, data.Next.Validate()
 	case Raw:
 		return rawData(data)
 	default:
@@ -150,7 +152,7 @@ func rawData(data Raw) (wire.Data, error) {
 		return nil, fmt.Errorf("%w: a record of type %d", ErrInvalid, data.Kind)
 	}
 
-	opaque := wire.Opaque{Kind: uint16(data.Kind), Bytes: data.Bytes}
+	opaque := wire.Opaque{Kind: uint16(data.Kind), Bytes: slices.Clone(data.Bytes)}
 	alone := wire.NewBuilder(nil, wire.Header{Response: true}, wire.Options{})
 
 	if err := alone.Answer(wire.Record{Name: Name{local}, Class: wire.ClassIN, TTL: 1, Data: opaque}); err != nil {
