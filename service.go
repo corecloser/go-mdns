@@ -263,15 +263,25 @@ type Entry struct {
 }
 
 // Get is what a key is set to, as text, and whether the key is there at
-// all. A key with no value is there, set to nothing.
+// all. A key with no value is there, set to nothing, as one set to
+// nothing is: Lookup tells the two apart.
 func (t TXT) Get(key string) (string, bool) {
+	entry, there := t.Lookup(key)
+
+	return string(entry.Value), there
+}
+
+// Lookup is the entry of a key, and whether the key is there at all.
+// The entry's Value is nil for a key with no value, and empty for one
+// set to nothing (RFC 6763 section 6.4).
+func (t TXT) Lookup(key string) (Entry, bool) {
 	for _, entry := range t {
 		if sameLabel(entry.Key, key) {
-			return string(entry.Value), true
+			return entry, true
 		}
 	}
 
-	return "", false
+	return Entry{}, false
 }
 
 // Validate reports a text record that cannot be sent, as ErrInvalid: a

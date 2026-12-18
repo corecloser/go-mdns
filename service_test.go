@@ -94,6 +94,18 @@ func TestTextIsHeldToItsRules(t *testing.T) {
 		t.Errorf("a key that is not there is set to %q", got)
 	}
 
+	// A key with no value, and one set to nothing: two entries, which
+	// Get says the same of.
+	for key, valued := range map[string]bool{"PAPER": false, "empty": true, "path": true} {
+		if entry, there := text.Lookup(key); !there || (entry.Value != nil) != valued {
+			t.Errorf("%s: %+v, there %t", key, entry, there)
+		}
+	}
+
+	if entry, there := text.Lookup("absent"); there || entry.Key != "" {
+		t.Errorf("a key that is not there is %+v", entry)
+	}
+
 	// The bounds, each at its edge: 255 bytes for an entry, 8900 for the
 	// record, a length byte counted for each entry.
 	edge := mdns.TXT{{Key: "k", Value: []byte(strings.Repeat("v", 253))}}
