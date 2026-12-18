@@ -153,14 +153,16 @@ func (r *reader) record() (Record, bool, error) {
 //
 // A pointer has to point before the stretch of labels it ends: a
 // stretch then always begins before the last one did, and no name goes
-// round in circles.
+// round in circles. That alone lets a name go through every pointer a
+// packet has room for, so a name is held to as many pointers as it can
+// have labels.
 func readName(msg []byte, offset int) ([]string, int, error) {
 	var labels []string
 
-	next, size, before := -1, 0, offset
+	next, size, before, hops := -1, 0, offset, 0
 
 	for {
-		label, target, err := piece(msg, offset, before)
+		label, target, err := piece(msg, offset, before, hops)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -186,13 +188,15 @@ func readName(msg []byte, offset int) ([]string, int, error) {
 			}
 
 			offset, before = target, target
+			hops++
 		}
 	}
 }
 
 // piece is what a name has at a place: a label; or the root, as no label
-// and no target; or a pointer, as the place it points to.
-func piece(msg []byte, offset, before int) ([]byte, int, error) {
+// and no target; or a pointer, as the place it points to. hops is how
+// many pointers the name has gone through to get there.
+func piece(msg []byte, offset, before, hops int) ([]byte, int, error) {
 	if offset >= len(msg) {
 		return nil, 0, fmt.Errorf("%w: a name runs off the end", ErrMalformed)
 	}
@@ -203,7 +207,7 @@ func piece(msg []byte, offset, before int) ([]byte, int, error) {
 	case length == 0:
 		return nil, -1, nil
 	case msg[offset]&pointerMark == pointerMark:
-		target, err := pointer(msg, offset, before)
+		target, err := pointer(msg, offset, before, hops)
 
 		return nil, target, err
 	case length > maxLabel || offset+1+length > len(msg):
@@ -214,10 +218,14 @@ func piece(msg []byte, offset, before int) ([]byte, int, error) {
 }
 
 // pointer is where the pointer at a place points, which has to be
-// before a given place.
-func pointer(msg []byte, offset, before int) (int, error) {
-	if offset+1 >= len(msg) {
+// before a given place, in a name that has gone through fewer pointers
+// than it may.
+func pointer(msg []byte, offset, before, hops int) (int, error) {
+	switch {
+	case offset+1 >= len(msg):
 		return 0, fmt.Errorf("%w: a pointer runs off the end", ErrMalformed)
+	case hops >= maxHops:
+		return 0, fmt.Errorf("%w: a name through over %d pointers", ErrMalformed, maxHops)
 	}
 
 	target := int(binary.BigEndian.Uint16(msg[offset:])) & maxPointer

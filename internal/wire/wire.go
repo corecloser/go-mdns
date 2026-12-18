@@ -210,6 +210,10 @@ const (
 	// one more than the DNS has it, as RFC 6762 appendix C does.
 	maxLabel = 63
 	maxName  = 255
+	// maxHops is the most pointers a name is read through: as many as
+	// it can have labels, which is what it takes when every label is
+	// followed by one.
+	maxHops = 127
 	// maxString is the most bytes a string of a text record holds.
 	maxString = 255
 	// maxMessage is the most a message can be: what a length of sixteen
