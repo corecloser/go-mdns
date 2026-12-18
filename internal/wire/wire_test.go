@@ -212,6 +212,33 @@ func TestAnSRVTargetIsNotCompressedForALegacyResolver(t *testing.T) {
 	}
 }
 
+// Nor the next name of an NSEC record, which the DNS has written in
+// full (RFC 4034 section 4.1.1).
+func TestAnNSECNextNameIsNotCompressedForALegacyResolver(t *testing.T) {
+	t.Parallel()
+
+	records := []wire.Record{
+		{Name: host(), Class: wire.ClassIN, TTL: 10, Data: wire.Address{Addr: netip.MustParseAddr("192.0.2.7")}},
+		{Name: host(), Class: wire.ClassIN, TTL: 10, Data: wire.NSEC{Next: host(), Types: []uint16{wire.TypeA}}},
+	}
+
+	usual := build(t, wire.Header{Response: true}, wire.Options{}, records...)
+	legacy := build(t, wire.Header{Response: true}, wire.Options{Legacy: true}, records...)
+
+	if !bytes.HasSuffix(legacy, []byte("\x07kitchen\x05local\x00\x00\x01\x40")) {
+		t.Errorf("written as %q, to end in the next name in full and the types", legacy)
+	}
+
+	if grown := len(legacy) - len(usual); grown != len("\x07kitchen\x05local\x00")-2 {
+		t.Errorf("%d bytes more than the usual: more than the next name was written in full", grown)
+	}
+
+	got, err := wire.Parse(legacy)
+	if err != nil || !reflect.DeepEqual(got.Answers, records) {
+		t.Errorf("read as %+v, %v", got, err)
+	}
+}
+
 // A record that does not fit is refused and leaves no trace: not a
 // byte, and not a name for a later record to point at.
 func TestWhatDoesNotFitLeavesTheMessageAsItWas(t *testing.T) {
