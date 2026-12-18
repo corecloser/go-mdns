@@ -218,6 +218,15 @@ func (e *Engine) answered(heard *link, arrived arrival) {
 			e.learn(heard, record)
 		}
 	}
+
+	// A set that lost a name ends once the whole message is taken: every
+	// name the message takes is then known for another host's, in
+	// whatever order it says them.
+	for _, stood := range slices.Clone(heard.standing) {
+		if stood.ending {
+			e.end(stood.pub, ErrConflict)
+		}
+	}
 }
 
 // neighbour says whether an address is on the link: RFC 6762 section 11

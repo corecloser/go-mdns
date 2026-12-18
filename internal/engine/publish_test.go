@@ -746,8 +746,9 @@ func TestANameIsContested(t *testing.T) {
 		other.drain()
 
 		// Again, and this time the other host answers: the name is lost.
-		// What others may say too is said goodbye to; the rest is no
-		// longer this host's to speak of.
+		// What was said is said goodbye to, the service's own records
+		// included, whose name no one took; the address under the name
+		// that was taken is no longer this host's to speak of.
 		other.answer(t, "en0", address(9, true))
 		other.next()
 		other.answer(t, "en0", address(9, true))
@@ -758,8 +759,280 @@ func TestANameIsContested(t *testing.T) {
 			t.Errorf("ended with %v", publication.Err())
 		}
 
-		if said := other.next(); !reflect.DeepEqual(said.Answers, []wire.Record{pointer("Kitchen", 0)}) {
+		goodbyes := service()
+		for index := range goodbyes {
+			goodbyes[index].TTL, goodbyes[index].Flush = 0, false
+		}
+
+		if said := other.next(); !reflect.DeepEqual(said.Answers, goodbyes) {
 			t.Errorf("left with %+v", said.Answers)
+		}
+
+		other.quiet(t, time.Hour)
+	})
+}
+
+// Section 10.1: a record that is this host's alone and is dropped with
+// nothing in its place is said goodbye to; one that another takes the
+// place of is not, the other being said in a way that has it forgotten.
+func TestARecordDroppedWithNothingInItsPlace(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var network mdnstest.Network
+
+		other := join(t, &network, port("en0", lan, 2))
+		host := open(t, engine.Config{Network: network.Host(port("en0", lan, 1))})
+		publication := settled(t, host, other, engine.Set{Records: service()})
+
+		replaced := service()[2]
+		replaced.Data = wire.Text{Strings: []string{"path=/new"}}
+
+		if err := publication.Update([]wire.Record{service()[0], service()[1], replaced}); err != nil {
+			t.Fatal(err)
+		}
+
+		if said := other.next(); !reflect.DeepEqual(said.Answers, []wire.Record{service()[0], service()[1], replaced}) {
+			t.Errorf("another text in its place: said %+v", said.Answers)
+		}
+
+		time.Sleep(10 * time.Second)
+		other.drain()
+
+		dropped := replaced
+		dropped.TTL, dropped.Flush = 0, false
+
+		if err := publication.Update(service()[:2]); err != nil {
+			t.Fatal(err)
+		}
+
+		if said := other.next(); !reflect.DeepEqual(said.Answers, []wire.Record{dropped}) {
+			t.Errorf("no text in its place: said %+v", said.Answers)
+		}
+
+		// One that others may say too is not said in a way that has
+		// another forgotten: the one it takes the place of is said
+		// goodbye to.
+		if err := publication.Update([]wire.Record{service()[0], service()[1], replaced}); err != nil {
+			t.Fatal(err)
+		}
+
+		time.Sleep(10 * time.Second)
+		other.drain()
+
+		shared := replaced
+		shared.Flush = false
+		shared.Data = wire.Text{Strings: []string{"path=/shared"}}
+
+		if err := publication.Update([]wire.Record{service()[0], service()[1], shared}); err != nil {
+			t.Fatal(err)
+		}
+
+		if said := other.next(); !reflect.DeepEqual(said.Answers, []wire.Record{dropped}) {
+			t.Errorf("one others may say too in its place: said %+v", said.Answers)
+		}
+	})
+}
+
+// goodbyes is the records a neighbour has heard taken back, under a
+// name and under any other, that has not been taken yet.
+func (n *neighbour) goodbyes(name []string) (under, others int) {
+	for _, message := range n.all() {
+		for _, record := range message.Answers {
+			switch {
+			case record.TTL != 0:
+			case slices.Equal(record.Name, name):
+				under++
+			default:
+				others++
+			}
+		}
+	}
+
+	return under, others
+}
+
+// A name another host takes is that host's to speak of wherever it was
+// heard to take it: on every link of the wire, and not only on the one
+// that heard it last. On a wire it is not on, no one else takes back
+// what this host said of the name. Said goodbye to on the other link of
+// the wire, the name was spoken of after it was lost.
+func TestANameLostWhereTheHostHasTwoLinks(t *testing.T) {
+	t.Parallel()
+
+	for _, row := range []struct {
+		wire     string
+		farewell bool
+	}{{lan, false}, {wifi, true}} {
+		synctest.Test(t, func(t *testing.T) {
+			var network mdnstest.Network
+
+			other := join(t, &network, port("en0", lan, 2))
+			far := join(t, &network, port("en0", wifi, 12))
+			host := open(t, engine.Config{Network: network.Host(port("en0", lan, 1), port("en1", row.wire, 11))})
+
+			result := <-publish(t, host, engine.Set{Records: service(), Host: hostName()})
+			if result.err != nil {
+				t.Fatal(result.err)
+			}
+
+			time.Sleep(4 * time.Second)
+			other.drain()
+			far.drain()
+
+			other.answer(t, "en0", address(9, true))
+			time.Sleep(600 * time.Millisecond)
+			other.answer(t, "en0", address(9, true))
+
+			<-result.Done()
+			time.Sleep(time.Second)
+			synctest.Wait()
+
+			if under, others := other.goodbyes(hostName()); under != 0 || others == 0 {
+				t.Errorf("where the name was taken: %d goodbyes under it, %d under others", under, others)
+			}
+
+			if under, _ := far.goodbyes(hostName()); (under > 0) != row.farewell {
+				t.Errorf("the other link on %s: %d goodbyes under the name", row.wire, under)
+			}
+		})
+	}
+}
+
+// Another host that takes two of the set's names in one message is left
+// both to speak of, whichever it says first and whether it said the
+// second before. The second, heard while the first had the names asked
+// for again or after the first had ended the set, was not counted as
+// taken, and was said goodbye to.
+func TestTwoNamesTakenInOneMessage(t *testing.T) {
+	t.Parallel()
+
+	theirs := service()[1]
+	theirs.Data = wire.Service{Port: 9999, Target: []string{"elsewhere", "local"}}
+
+	for what, said := range map[string][2][]wire.Record{
+		"both, twice":             {{address(9, true), theirs}, {address(9, true), theirs}},
+		"one, then both":          {{address(9, true)}, {address(9, true), theirs}},
+		"one, then the other one": {{address(9, true)}, {theirs, address(9, true)}},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			var network mdnstest.Network
+
+			other := join(t, &network, port("en0", lan, 2))
+			host := open(t, engine.Config{Network: network.Host(port("en0", lan, 1))})
+			publication := settled(t, host, other, engine.Set{Records: append(service(), address(1, true))})
+
+			other.answer(t, "en0", said[0]...)
+			time.Sleep(600 * time.Millisecond)
+			other.answer(t, "en0", said[1]...)
+
+			<-publication.Done()
+			time.Sleep(time.Second)
+			synctest.Wait()
+
+			// The pointer, which others may say too, and nothing else.
+			if under, others := other.goodbyes(hostName()); under != 0 || others != 1 {
+				t.Errorf("%s: %d goodbyes under the host's name, %d under others", what, under, others)
+			}
+		})
+	}
+}
+
+// What Update puts another record in the place of while the names are
+// asked for again is not taken back then: the one in its place is its
+// goodbye once the names are held, and it is said goodbye to if they
+// are lost. Taken back at once, it was said goodbye to and its name and
+// type said again a moment later, from one Update.
+func TestARecordReplacedWhileItsNamesAreAskedForAgain(t *testing.T) {
+	t.Parallel()
+
+	for _, lost := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			var network mdnstest.Network
+
+			other := join(t, &network, port("en0", lan, 2))
+			host := open(t, engine.Config{Network: network.Host(port("en0", lan, 1))})
+			publication := settled(t, host, other, engine.Set{Records: append(service(), address(1, true))})
+
+			replaced := service()[2]
+			replaced.Data = wire.Text{Strings: []string{"path=/new"}}
+
+			other.answer(t, "en0", address(9, true))
+			synctest.Wait()
+
+			if err := publication.Update(
+				[]wire.Record{service()[0], service()[1], replaced, address(1, true)},
+			); err != nil {
+				t.Fatal(err)
+			}
+
+			if lost {
+				time.Sleep(600 * time.Millisecond)
+				other.answer(t, "en0", address(9, true))
+			}
+
+			time.Sleep(10 * time.Second)
+			synctest.Wait()
+
+			// Held again: no goodbye at all. Lost: the pointer, the
+			// SRV record and the text that was said, and nothing under
+			// the name that was taken.
+			want := 0
+			if lost {
+				want = 3
+			}
+
+			if under, others := other.goodbyes(hostName()); under != 0 || others != want {
+				t.Errorf("lost %t: %d goodbyes under the host's name, %d under others", lost, under, others)
+			}
+		})
+	}
+}
+
+// What Update drops while the names are asked for again is said goodbye
+// to as well: at once under a name no one said was its own, and under
+// the one another host did once it is this host's again. Dropped then,
+// it was never taken back, and stood with its hearers for as long as it
+// was good for.
+func TestARecordDroppedWhileItsNamesAreAskedForAgain(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var network mdnstest.Network
+
+		other := join(t, &network, port("en0", lan, 2))
+		host := open(t, engine.Config{Network: network.Host(port("en0", lan, 1))})
+
+		second := address(1, true)
+		second.Data = wire.Address{Addr: netip.MustParseAddr("fe80::1")}
+
+		publication := settled(t, host, other, engine.Set{Records: append(service(), address(1, true), second)})
+
+		other.answer(t, "en0", address(9, true))
+		synctest.Wait()
+
+		if err := publication.Update([]wire.Record{service()[0], service()[1], address(1, true)}); err != nil {
+			t.Fatal(err)
+		}
+
+		synctest.Wait()
+
+		// The text, whose name no one disputes, at once; the address not
+		// before the name is held again.
+		if under, others := other.goodbyes(hostName()); under != 0 || others != 1 {
+			t.Errorf("while asked for again: %d goodbyes under the host's name, %d under others", under, others)
+		}
+
+		time.Sleep(10 * time.Second)
+		synctest.Wait()
+
+		if under, others := other.goodbyes(hostName()); under != 1 || others != 0 || publication.Err() != nil {
+			t.Errorf(
+				"held again: %d goodbyes under the host's name, %d under others, %v",
+				under,
+				others,
+				publication.Err(),
+			)
 		}
 
 		other.quiet(t, time.Hour)
