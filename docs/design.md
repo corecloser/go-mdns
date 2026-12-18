@@ -300,7 +300,6 @@ What is known not to be done is in the tracker, each with what done looks like:
   (RFC 6762 §15.1).
 - [No conformance run](https://github.com/corecloser/go-mdns/issues/13) against a
   reference responder or a test suite.
-- [Only the wire parser is fuzzed](https://github.com/corecloser/go-mdns/issues/15).
 - [Which IPv6 addresses are announced](https://github.com/corecloser/go-mdns/issues/16).
 
 [6762]: https://www.rfc-editor.org/rfc/rfc6762
