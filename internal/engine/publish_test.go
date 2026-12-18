@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
 	"reflect"
 	"slices"
@@ -792,7 +793,7 @@ func TestARecordDroppedWithNothingInItsPlace(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if said := other.next(); !reflect.DeepEqual(said.Answers, []wire.Record{service()[0], service()[1], replaced}) {
+		if said := other.next(); !reflect.DeepEqual(said.Answers, []wire.Record{replaced}) {
 			t.Errorf("another text in its place: said %+v", said.Answers)
 		}
 
@@ -1770,6 +1771,170 @@ func TestASetChangesAsItReaches(t *testing.T) {
 	})
 }
 
+// announced is how many times each record was said to all, as an
+// answer, in what a neighbour heard since it was last looked at; and
+// how many times it was taken back.
+func (n *neighbour) announced() map[string]int {
+	synctest.Wait()
+
+	counts := map[string]int{}
+
+	for _, message := range n.all() {
+		for _, answer := range message.Answers {
+			what := fmt.Sprintf("%d %v", answer.Type(), answer.Data)
+			if answer.TTL == 0 {
+				what = "goodbye " + what
+			}
+
+			counts[what]++
+		}
+	}
+
+	return counts
+}
+
+// Section 8.4: what changes is announced, three times, and nothing
+// else is: not the records that stay as they were, nor what another set
+// says already; and each still three times when another change comes
+// before the third, or when it was said as it was a moment before.
+func TestOnlyWhatChangedIsAnnounced(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var network mdnstest.Network
+
+		other := join(t, &network, port("en0", lan, 2))
+		machine := network.Host(port("en0", lan, 1))
+		host := open(t, engine.Config{Network: machine})
+		publication := settled(t, host, other, engine.Set{Records: service(), Host: hostName()})
+
+		text := func(value string) wire.Record {
+			changed := service()[2]
+			changed.Data = wire.Text{Strings: []string{value}}
+
+			return changed
+		}
+
+		what := func(record wire.Record) string { return fmt.Sprintf("%d %v", record.Type(), record.Data) }
+
+		// One record of four.
+		if err := publication.Update([]wire.Record{service()[0], service()[1], text("path=/new")}); err != nil {
+			t.Fatal(err)
+		}
+
+		time.Sleep(10 * time.Second)
+
+		if said := other.announced(); !reflect.DeepEqual(said, map[string]int{what(text("path=/new")): 3}) {
+			t.Errorf("after one record changed, said %v", said)
+		}
+
+		// A record that says the same for another time.
+		if err := publication.Update(
+			[]wire.Record{pointer("Kitchen", 120), service()[1], text("path=/new")},
+		); err != nil {
+			t.Fatal(err)
+		}
+
+		time.Sleep(10 * time.Second)
+
+		if said := other.announced(); !reflect.DeepEqual(said, map[string]int{what(pointer("Kitchen", 120)): 3}) {
+			t.Errorf("after a record's life changed, said %v", said)
+		}
+
+		// A record, and before it is said a second time an address of
+		// the host: the address is said with the one the host had, which
+		// is of its name and type.
+		if err := publication.Update(
+			[]wire.Record{pointer("Kitchen", 120), service()[1], text("path=/last")},
+		); err != nil {
+			t.Fatal(err)
+		}
+
+		time.Sleep(300 * time.Millisecond)
+
+		machine.Plug(mdnstest.Port{Interface: "en0", Wire: lan, Addrs: []netip.Prefix{
+			netip.MustParsePrefix("192.0.2.1/24"), netip.MustParsePrefix("192.0.2.3/24"),
+		}})
+
+		time.Sleep(10 * time.Second)
+
+		if said := other.announced(); !reflect.DeepEqual(said, map[string]int{
+			what(text("path=/last")): 3, what(address(1, true)): 3, what(address(3, true)): 3,
+		}) {
+			t.Errorf("after a record and then an address changed, said %v", said)
+		}
+
+		// An address goes, and another of its family stays: the one that
+		// stays is said, which has the other forgotten, and nothing is
+		// taken back.
+		machine.Plug(port("en0", lan, 1))
+		time.Sleep(10 * time.Second)
+
+		if said := other.announced(); !reflect.DeepEqual(said, map[string]int{what(address(1, true)): 3}) {
+			t.Errorf("after one address of two went, said %v", said)
+		}
+
+		// A record said in an answer, and half a second later its life
+		// changes: what was heard was not what it now says.
+		other.ask(t, query(typeName(), wire.TypePTR))
+		time.Sleep(500 * time.Millisecond)
+
+		if said := other.announced(); !reflect.DeepEqual(said, map[string]int{what(pointer("Kitchen", 120)): 1}) {
+			t.Fatalf("asked for the type, told %v", said)
+		}
+
+		if err := publication.Update(
+			[]wire.Record{pointer("Kitchen", 240), service()[1], text("path=/last")},
+		); err != nil {
+			t.Fatal(err)
+		}
+
+		time.Sleep(10 * time.Second)
+
+		if said := other.announced(); !reflect.DeepEqual(said, map[string]int{what(pointer("Kitchen", 240)): 3}) {
+			t.Errorf("after a record just said changed its life, said %v", said)
+		}
+
+		// Another set with a record this one says already, and one of
+		// its own: its own is said.
+		if done := <-publish(
+			t,
+			host,
+			engine.Set{Records: []wire.Record{pointer("Kitchen", 240), pointer("Shed", 4500)}},
+		); done.err != nil {
+			t.Fatal(done.err)
+		}
+
+		time.Sleep(10 * time.Second)
+
+		if said := other.announced(); !reflect.DeepEqual(said, map[string]int{what(pointer("Shed", 4500)): 3}) {
+			t.Errorf("after another set with a record already said, said %v", said)
+		}
+
+		// A set drops one of two records of a name and a type that are
+		// its alone: as for the address, the one that stays is said and
+		// nothing is taken back.
+		at := func(port uint16) wire.Record {
+			return wire.Record{
+				Name: []string{"Shed", "_http", "_tcp", "local"}, Class: wire.ClassIN, TTL: 120, Flush: true,
+				Data: wire.Service{Port: port, Target: hostName()},
+			}
+		}
+
+		shed := settled(t, host, other, engine.Set{Records: []wire.Record{at(8080), at(9090)}})
+
+		if err := shed.Update([]wire.Record{at(9090)}); err != nil {
+			t.Fatal(err)
+		}
+
+		time.Sleep(10 * time.Second)
+
+		if said := other.announced(); !reflect.DeepEqual(said, map[string]int{what(at(9090)): 3}) {
+			t.Errorf("after a set dropped one record of two, said %v", said)
+		}
+	})
+}
+
 // Section 8.4: records that change are said again, without asking for
 // their names again; what others may say too is said goodbye to first;
 // and not more than ten times a minute.
@@ -1801,7 +1966,7 @@ func TestRecordsChange(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if said := other.next(); !said.at.Equal(began) || !reflect.DeepEqual(said.Answers, changed) {
+		if said := other.next(); !said.at.Equal(began) || !reflect.DeepEqual(said.Answers, changed[2:]) {
 			t.Errorf("said %s later: %+v", said.at.Sub(began), said.Answers)
 		}
 
@@ -1825,7 +1990,7 @@ func TestRecordsChange(t *testing.T) {
 			other.next()
 		}
 
-		if said := other.next(); said.at.Sub(began) != 6*time.Second || !reflect.DeepEqual(said.Answers, last) {
+		if said := other.next(); said.at.Sub(began) != 6*time.Second || !reflect.DeepEqual(said.Answers, last[1:]) {
 			t.Errorf("said %s later: %+v", said.at.Sub(began), said.Answers)
 		}
 
@@ -2092,8 +2257,11 @@ func TestARecordOneSetDropsIsStillTheOthers(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if got := pointed(other); !reflect.DeepEqual(got, map[string][]uint32{"Garden": {4500, 4500, 4500}}) {
-			t.Errorf("one of the two no longer says the type, told %v; want what it still says, thrice", got)
+		if got := pointed(other); len(got) != 0 {
+			t.Errorf(
+				"one of the two no longer says the type, told %v; want nothing: what it still says is as it was",
+				got,
+			)
 		}
 
 		time.Sleep(time.Minute)

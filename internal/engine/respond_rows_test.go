@@ -218,7 +218,9 @@ func TestNamesGoOnBeingLost(t *testing.T) {
 }
 
 // Section 10.1: an address that goes, the last of its family, has
-// nothing said in its place to take it back, and is said goodbye to.
+// nothing said in its place to take it back, and is said goodbye to;
+// the address of the other family, which stays as it was, is not said
+// again.
 func TestTheLastAddressOfAFamilyGoes(t *testing.T) {
 	t.Parallel()
 
@@ -247,9 +249,7 @@ func TestTheLastAddressOfAFamilyGoes(t *testing.T) {
 			t.Errorf("said %+v", said.Answers)
 		}
 
-		if said := other.next(); !reflect.DeepEqual(said.Answers, []wire.Record{address(1, true)}) {
-			t.Errorf("then said %+v", said.Answers)
-		}
+		other.quiet(t, 10*time.Second)
 	})
 }
 

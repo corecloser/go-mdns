@@ -102,6 +102,11 @@ type owned struct {
 	// counts: a record others may say too is one record on a link,
 	// held by every standing that has it, and answers a question once.
 	asked uint64
+	// owes is how many times it is still to be announced: three when it
+	// is new to the link, or changed. counted is the last time it was
+	// said to all that one of them was counted for.
+	owes    int
+	counted time.Time
 }
 
 func (o *owned) unique() bool { return o.record.Flush }
@@ -120,6 +125,17 @@ func (o *owned) first(question uint64) bool {
 	o.asked = question
 
 	return true
+}
+
+// renew has the record say what it is now to say, which differs by its
+// life at most: with another life it is news to who holds it, and the
+// last time it was said was not of what it now says.
+func (o *owned) renew(record wire.Record) {
+	if o.record.TTL != record.TTL {
+		o.owes, o.counted = announcements, o.told
+	}
+
+	o.record = record
 }
 
 // is says whether the record is the same as another: name, type, data.
@@ -508,7 +524,7 @@ func (e *Engine) resolve(stood *standing) []*owned {
 
 		at := slices.IndexFunc(stood.records, func(old *owned) bool { return old.is(key, record.Type(), raw) })
 		if at >= 0 {
-			stood.records[at].record = record
+			stood.records[at].renew(record)
 			resolved = append(resolved, stood.records[at])
 
 			continue
@@ -523,7 +539,7 @@ func (e *Engine) resolve(stood *standing) []*owned {
 		}
 
 		e.seq++
-		made := &owned{record: record, raw: raw, key: key, seq: e.seq}
+		made := &owned{record: record, raw: raw, key: key, seq: e.seq, owes: announcements}
 		made.told = stood.link.lately[made.what()]
 		resolved = append(resolved, made)
 	}
@@ -610,6 +626,7 @@ func (e *Engine) readdressed(stood *standing) {
 	}
 
 	forget(stood, before)
+	stood.remains(before)
 
 	// A name the standing had nothing to say of alone, and now has: it
 	// was never asked for on this link, and is before any of it is said
@@ -708,6 +725,7 @@ func (e *Engine) update(published *Publication, records []wire.Record) error {
 		stood.records = e.resolve(stood)
 		stood.link.denials = nil
 		forget(stood, before)
+		stood.remains(before)
 
 		part(stood, before)
 	}
@@ -720,7 +738,7 @@ func (e *Engine) update(published *Publication, records []wire.Record) error {
 	return nil
 }
 
-// updated says a Publication's records as they now are.
+// updated says what is new of a Publication's records.
 func (e *Engine) updated(published *Publication) {
 	published.update, published.updated = nil, e.now
 

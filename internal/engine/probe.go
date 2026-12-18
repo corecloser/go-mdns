@@ -205,17 +205,27 @@ func (e *Engine) settle(stood *standing) {
 	owed := slices.DeleteFunc(stood.owed, stood.replaced)
 	stood.disputed, stood.owed = nil, nil
 
+	// And everything it has is said, as when the names were first held,
+	// but what another set says here too: the link has that one.
+	for _, record := range stood.records {
+		if !stood.link.kept(record, stood) {
+			record.owes = announcements
+		}
+	}
+
 	stood.link.goodbye(owed)
 	e.announce(stood)
 	e.told(stood.pub)
 }
 
-// announce says a standing's records to all, now and twice more. A
-// record said to all less than a second ago, in an answer or when the
-// set was last said, is left out: the link has heard it, and is not to
-// hear it again so soon (RFC 6762 section 6). One that is this host's
-// alone is left out only with every other of its name and type: said
-// without them, it has its hearers forget them (10.2).
+// announce says to all what a standing has that is new or changed, now
+// and twice more, each record three times in all. A record said to all
+// less than a second ago, in an answer or when the set was last said,
+// is left out: the link has heard it, which counts as one of the three,
+// and is not to hear it again so soon (RFC 6762 section 6). One that is
+// this host's alone is said with every other of its name and type, new
+// or not, and left out only with them: said without them, it has its
+// hearers forget them (10.2).
 func (e *Engine) announce(stood *standing) {
 	e.cancel(stood.timer)
 
@@ -224,7 +234,11 @@ func (e *Engine) announce(stood *standing) {
 	var again func()
 
 	again = func() {
-		unheard := slices.DeleteFunc(slices.Clone(stood.records), func(record *owned) bool {
+		owed := func(record *owned) bool { return record.owes > 0 }
+		due := slices.DeleteFunc(slices.Clone(stood.records), func(record *owned) bool {
+			return !slices.ContainsFunc(stood.set(record), owed)
+		})
+		unheard := slices.DeleteFunc(slices.Clone(due), func(record *owned) bool {
 			return !slices.ContainsFunc(stood.set(record), func(member *owned) bool {
 				return e.now.Sub(member.told) >= sayEvery
 			})
@@ -232,11 +246,19 @@ func (e *Engine) announce(stood *standing) {
 
 		stood.link.respond(unheard, e.now)
 
+		// Each time the link heard it is counted once, however many
+		// times it is found heard.
+		for _, record := range due {
+			if owed(record) && !record.counted.Equal(record.told) {
+				record.owes, record.counted = record.owes-1, record.told
+			}
+		}
+
 		stood.said++
 		stood.heard()
 
 		said++
-		if said < announcements {
+		if slices.ContainsFunc(stood.records, owed) {
 			stood.timer = e.after(time.Second<<(said-1), again)
 		}
 	}
@@ -352,6 +374,21 @@ func (s *standing) disputes(record *owned) bool {
 // of the set, that one is its goodbye.
 func (s *standing) replaced(record *owned) bool {
 	return record.unique() && slices.ContainsFunc(s.set(record), (*owned).unique)
+}
+
+// remains has what is left of a set that is this host's alone announced
+// when a record of it went: said whole, it has its hearers forget the
+// one that went (10.2).
+func (s *standing) remains(before []*owned) {
+	for _, old := range before {
+		if !old.unique() || slices.Contains(s.records, old) {
+			continue
+		}
+
+		for _, left := range s.set(old) {
+			left.owes = announcements
+		}
+	}
 }
 
 // dispute notes a name another host said was its own.

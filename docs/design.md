@@ -227,7 +227,7 @@ MTU (§17), and the IP TTL of what a link sends (§11).
 | §8.1 probing | waits up to 250 ms, then asks three times, 250 ms apart, for any record of a name that is to be its alone, asking for unicast; after fifteen conflicts with no ten seconds between two, waits five before each try, until ten seconds pass without one |
 | §8.2 simultaneous probes | compares its records with a rival's as the RFC orders them; holds, or yields and asks again a second later |
 | §8.3 announcing | says its records three times, a second and then two apart, and not again without cause |
-| §8.4 updating | says a changed record again, without asking for its name again; says goodbye first to what is no more and has nothing said in its place |
+| §8.4 updating | says what is new or changed three times, each a second or more after the last, with the rest of its set when it is this host's alone, and nothing else; without asking for its name again; says goodbye first to what is no more and has nothing said in its place |
 | §9 conflicts | goes back to asking when another host says a record of a name and a type that are its alone, at any time; takes another name by `Rename` when it loses; logs each name lost from the fifteenth on |
 | §10 lifetimes | 120 seconds for what names a host, 75 minutes for the rest |
 | §10.1 goodbyes | says so, with a TTL of zero, for everything withdrawn, but what it said of a name another host took, on the links where it did; keeps a second what it is told goodbye for |
