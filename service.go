@@ -56,11 +56,12 @@ type Service struct {
 	// host is at, which need be none of this host's. Both, or neither:
 	// empty is this host, at its own addresses on each link. The name
 	// is text as this host's own is, of one label or more under
-	// "local", and is claimed as it; the addresses are said as they are
-	// given, on every interface the service is announced on. Services
-	// announced on one such host have it together: at the same
-	// addresses, and lost to them all when another host has its name on
-	// an interface one of them is announced on.
+	// "local", and is asked for as it is, never renamed: when another
+	// host has it, Announce returns ErrConflict. The addresses are said
+	// as they are given, on every interface the service is announced
+	// on. Services announced on one such host have it together: at the
+	// same addresses, and lost to them all when another host has its
+	// name on an interface one of them is announced on.
 	Host  string
 	Addrs []netip.Addr
 

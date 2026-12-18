@@ -16,9 +16,10 @@ import (
 )
 
 // System is the host's own network: every interface that is up and
-// carries multicast, the loopback aside, for each family it has an
-// address of. It shares port 5353 with the system's own responder, when
-// there is one.
+// carries multicast, for each family it has an address of. The loopback
+// and point-to-point links are left out, and on macOS Apple's wireless
+// direct links (awdl, llw). It shares port 5353 with the system's own
+// responder, when there is one.
 //
 // It looks at the host's interfaces every two seconds: one that comes,
 // goes or changes its addresses is told of within that time.

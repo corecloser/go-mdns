@@ -24,7 +24,8 @@ type Query struct {
 	// Name narrows it to the one instance of that name. Its records are
 	// then asked for directly, which finds it sooner than browsing for
 	// its type does; but for Unresolved, which asks for no record of an
-	// instance, and finds this one when its type lists it.
+	// instance, and finds this one when its type lists it. Asked for
+	// directly, it is found whatever Subtype says.
 	Name string
 
 	// Unresolved tells of instances as soon as their names are known,
@@ -41,9 +42,10 @@ type Query struct {
 // Instance is a service found: what was announced, as it is known now.
 //
 // It is one instance however many interfaces it is seen on. What makes
-// it one is its name, its type, and the host and port it says it is
-// at: the same name heard on two links from two different hosts is two
-// instances, as RFC 6762 allows two links to have.
+// it one is its name, its type, and what its SRV record says: the host
+// and port it is at, its priority and its weight. The same name heard
+// on two links from two different hosts is two instances, as RFC 6762
+// allows two links to have.
 type Instance struct {
 	// Name and Type are the instance's name and its type.
 	Name string
@@ -118,6 +120,11 @@ func (c Change) String() string {
 // interface; changed when they, its host's addresses or the interfaces
 // it is seen on are no longer what they were; and lost when it is seen
 // on none. With Query.Unresolved it is found once its name is.
+//
+// Browse asks for the SRV, TXT and address records of every instance
+// it lists, for as long as it runs. Query.Unresolved asks for the names
+// alone, and Resolve then for the one instance that is wanted: the way
+// to show a list at the least cost to the network.
 //
 // Browse asks, and goes on asking as RFC 6762 has it: at lengthening
 // intervals, saying what it already knows so that it is not told again,
