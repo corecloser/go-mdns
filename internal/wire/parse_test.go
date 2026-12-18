@@ -196,6 +196,27 @@ func TestTheTopBitOfAClass(t *testing.T) {
 	}
 }
 
+// A name goes through as many pointers as it can have labels, and no
+// more: a packet has room for thousands, each read again for every
+// name that ends in them.
+func TestANameThroughTooManyPointers(t *testing.T) {
+	t.Parallel()
+
+	for pointers, want := range map[int]error{127: nil, 128: wire.ErrMalformed} {
+		// The record's own name is the first of them.
+		chain := "\x01a\x00" + chained(dataAt, pointers-1)
+
+		got, err := wire.Parse(carried(chain, 1, dataAt+len(chain)-2))
+		if !errors.Is(err, want) {
+			t.Errorf("a name through %d pointers: %v, want %v", pointers, err, want)
+		}
+
+		if want == nil && (len(got.Answers) != 2 || !reflect.DeepEqual(got.Answers[1].Name, []string{"a"})) {
+			t.Errorf("a name through %d pointers read as %+v", pointers, got.Answers)
+		}
+	}
+}
+
 // Whatever a packet holds, reading it ends, without a panic; and what
 // is read can be written, and is read again as the same.
 func FuzzParse(f *testing.F) {
