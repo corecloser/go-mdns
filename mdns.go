@@ -109,6 +109,16 @@ type Rename func(taken string, tries int) (next string, ok bool)
 // none.
 func Never(string, int) (string, bool) { return "", false }
 
+// NumberedService is the Rename that nil stands for where a service's
+// is taken, for one that does something more: "Name (2)", "Name (3)".
+func NumberedService(taken string, tries int) (string, bool) {
+	return numbered(taken, tries, false), true
+}
+
+// NumberedHost is the Rename that nil stands for where a host's is
+// taken: "name-2", "name-3".
+func NumberedHost(taken string, tries int) (string, bool) { return numbered(taken, tries, true), true }
+
 // Peer is a host's part in Multicast DNS: its responder and its querier,
 // on every link it is on. Its methods may be called from several
 // goroutines.

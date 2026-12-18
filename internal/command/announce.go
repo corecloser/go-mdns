@@ -8,7 +8,6 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
-	"unicode/utf8"
 
 	"go.farcloser.world/mdns"
 )
@@ -51,10 +50,10 @@ func announceAll(ctx context.Context, env *Environment, args []string) error {
 	peer, err := env.open(
 		ctx,
 		mdns.Config{Hostname: want.hostname, Rename: func(taken string, tries int) (string, bool) {
-			next := numbered(taken, tries, "-", "")
+			next, ok := mdns.NumberedHost(taken, tries)
 			env.say(said{Event: "host", Name: next + ".local", Asked: want.hostname})
 
-			return next, true
+			return next, ok
 		}},
 	)
 	if err != nil {
@@ -159,10 +158,10 @@ func (a *announcing) start(ctx context.Context, one asked) error {
 
 	if one.rename {
 		service.Rename = func(taken string, tries int) (string, bool) {
-			next := numbered(taken, tries, " (", ")")
+			next, ok := mdns.NumberedService(taken, tries)
 			a.env.say(said{Event: "renamed", Name: next, Asked: one.service.Name, Type: one.service.Type})
 
-			return next, true
+			return next, ok
 		}
 	}
 
@@ -215,21 +214,3 @@ func (a *announcing) host(service *mdns.Service) string {
 
 	return name.String()
 }
-
-// numbered is the name to take in place of one that is taken, as RFC
-// 6762 section 9 suggests: the next number after it, in place of the
-// last when there was one.
-func numbered(taken string, tries int, before, after string) string {
-	base := strings.TrimSuffix(taken, fmt.Sprintf("%s%d%s", before, tries, after))
-	suffix := fmt.Sprintf("%s%d%s", before, tries+1, after)
-
-	for len(base)+len(suffix) > maxLabel {
-		_, size := utf8.DecodeLastRuneInString(base)
-		base = base[:len(base)-size]
-	}
-
-	return base + suffix
-}
-
-// maxLabel is the most bytes a name holds.
-const maxLabel = 63

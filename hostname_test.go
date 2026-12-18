@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -271,4 +272,28 @@ func TestAnAnnounceThatWaitsItsTurnEndsWithItsPeer(t *testing.T) {
 			t.Errorf("the Peer closed with %v", err)
 		}
 	})
+}
+
+// The numbering nil stands for is a Rename to wrap, for one that does
+// something more than take the next name: the next number after the
+// name, in place of the last one, within what a name holds.
+func TestTheNumberingARenameMayWrap(t *testing.T) {
+	t.Parallel()
+
+	for _, row := range []struct {
+		rename mdns.Rename
+		taken  string
+		tries  int
+		want   string
+	}{
+		{mdns.NumberedService, "Kitchen", 1, "Kitchen (2)"},
+		{mdns.NumberedService, "Kitchen (2)", 2, "Kitchen (3)"},
+		{mdns.NumberedHost, "kitchen", 1, "kitchen-2"},
+		{mdns.NumberedHost, "kitchen-2", 2, "kitchen-3"},
+		{mdns.NumberedHost, strings.Repeat("é", 31) + "x", 1, strings.Repeat("é", 30) + "-2"},
+	} {
+		if next, ok := row.rename(row.taken, row.tries); !ok || next != row.want {
+			t.Errorf("after %q, taken %d times: %q, %t", row.taken, row.tries, next, ok)
+		}
+	}
 }
