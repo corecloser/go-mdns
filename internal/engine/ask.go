@@ -520,18 +520,16 @@ const (
 	usualMTU    = 1500
 )
 
-// room is how large a message may be on a link.
+// room is how large a message may be on a link: what the link carries
+// in one piece, and never more than Multicast DNS allows in a packet,
+// which a link may well exceed.
 func (l *link) room() int {
 	mtu := l.wire.MTU()
 	if mtu <= 0 {
 		mtu = usualMTU
 	}
 
-	if l.family == transport.IPv6 {
-		return mtu - ipv6Headers
-	}
-
-	return mtu - ipv4Headers
+	return min(mtu, transport.MaxPacket) - l.headers()
 }
 
 // headers is how many bytes of headers a message travels under on the
