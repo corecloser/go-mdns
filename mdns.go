@@ -73,11 +73,18 @@ type Config struct {
 	// Interfaces says which interfaces to be on, of those the network
 	// has: On("en0"), or any rule. Nil is all of them. What is
 	// announced and what is asked may each choose again, among these.
+	//
+	// A rule, here and wherever one is taken, is asked by the Peer
+	// itself, which does nothing else until it has answered: as links
+	// come and go, and as things are announced and asked. It answers at
+	// once, the same for the same interface, and calls nothing of the
+	// Peer's, which would wait for itself.
 	Interfaces func(Interface) bool
 
 	// Addresses says which of an interface's own addresses the host is
 	// announced at on that interface. Nil is all of them. An address is
-	// only ever announced on the interface it belongs to.
+	// only ever announced on the interface it belongs to. It is a rule
+	// as Interfaces is one.
 	Addresses func(Interface, netip.Addr) bool
 
 	// Network is where the links are. Nil is transport.System, the
@@ -227,7 +234,8 @@ func (p *Peer) Hostname() string {
 }
 
 // On chooses interfaces by name, for the fields that take a choice of
-// interfaces: On("en0", "en1"). With no name it chooses none.
+// interfaces: On("en0", "en1"). With no name it chooses none. What a
+// rule written by hand is held to, Config.Interfaces says.
 func On(names ...string) func(Interface) bool {
 	return func(candidate Interface) bool {
 		return slices.Contains(names, candidate.Name)

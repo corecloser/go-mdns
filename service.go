@@ -66,8 +66,8 @@ type Service struct {
 	Addrs []netip.Addr
 
 	// Interfaces says which interfaces to announce on, of those the
-	// Peer is on: On("en0"), or any rule. Nil is all of them, those
-	// that come up later included.
+	// Peer is on: On("en0"), or any rule as Config.Interfaces has one.
+	// Nil is all of them, those that come up later included.
 	Interfaces func(Interface) bool
 
 	// Rename says what to do when another host already announces an
