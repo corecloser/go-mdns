@@ -2,7 +2,9 @@ package command_test
 
 import (
 	"context"
+	"errors"
 	"io"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -88,6 +90,31 @@ func TestToldToStopWhileItReadsItsDocument(t *testing.T) {
 
 		if said := announcing.out.lines(t); len(said) != 1 || said[0]["event"] != "announced" {
 			t.Errorf("a document on standard input: said %v", said)
+		}
+	})
+}
+
+// errNoSocket is why the network of a test can no longer be watched.
+var errNoSocket = errors.New("no socket on the port")
+
+// A network that can no longer be watched leaves the command with
+// nothing it announces heard: it ends as failed, saying why. It went on
+// as if it announced, until it was told to stop.
+func TestTheNetworkCanNoLongerBeWatched(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var network mdnstest.Network
+
+		host := network.Host(lan("1"))
+		announcing := runOn(t, host, "", "announce", "--type", "_http._tcp", "--port", "80", "--name", "Kitchen")
+
+		time.Sleep(5 * time.Second)
+		host.Fail(errNoSocket)
+
+		if code := announcing.ended(t); code != command.Failed ||
+			!strings.Contains(announcing.err.String(), errNoSocket.Error()) {
+			t.Errorf("ended with %d, saying %q", code, announcing.err.String())
 		}
 	})
 }

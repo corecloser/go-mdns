@@ -77,6 +77,8 @@ func announceAll(ctx context.Context, env *Environment, args []string) error {
 		return nil
 	case err = <-state.lost:
 		return err
+	case <-peer.Done():
+		return fmt.Errorf("announcing: %w", peer.Err())
 	}
 }
 

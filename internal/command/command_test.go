@@ -101,13 +101,20 @@ func lan(last string) mdnstest.Port {
 func run(t *testing.T, network *mdnstest.Network, in string, args ...string) *running {
 	t.Helper()
 
+	return runOn(t, network.Host(lan("1")), in, args...)
+}
+
+// runOn runs the command on a host a test keeps hold of.
+func runOn(t *testing.T, host *mdnstest.Host, in string, args ...string) *running {
+	t.Helper()
+
 	ctx, stop := context.WithCancel(context.WithoutCancel(t.Context()))
 	started := &running{code: make(chan int, 1), stop: stop}
 
 	go func() {
 		started.code <- command.Run(ctx, command.Environment{
 			Args: args, In: strings.NewReader(in), Out: &started.out, Err: &started.err,
-			Network: network.Host(lan("1")),
+			Network: host,
 		})
 	}()
 

@@ -448,3 +448,185 @@ func TestAPeerOnANetworkThatCannotBeWatched(t *testing.T) {
 		t.Errorf("on a network that never says what links it has: %v", err)
 	}
 }
+
+// A Peer whose network can no longer be watched stops by itself, and
+// says so: Done is closed, Err is ErrClosed and what the network gave,
+// and every call returns ErrClosed, those under way included. What it
+// announced has ended. It went on as if it worked, deaf and mute, with
+// a line in the log.
+func TestAPeerWhoseNetworkCanNoLongerBeWatched(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var network mdnstest.Network
+
+		host := network.Host(wired("en0", "lan", "1"))
+
+		opened, err := mdns.Open(t.Context(), mdns.Config{Network: host, Hostname: "kitchen"})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		announced, err := opened.Announce(t.Context(), mdns.Service{Name: "Kitchen", Type: "_http._tcp", Port: 80})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		browsed := make(chan error, 1)
+
+		go func() {
+			browsed <- opened.Browse(t.Context(), mdns.Query{Type: "_http._tcp"}, func(mdns.Change, mdns.Instance) {})
+		}()
+
+		time.Sleep(5 * time.Second)
+
+		select {
+		case <-opened.Done():
+			t.Fatalf("stopped while its network is watched: %v", opened.Err())
+		default:
+		}
+
+		if err = opened.Err(); err != nil {
+			t.Errorf("while it runs, Err is %v", err)
+		}
+
+		host.Fail(errNoSocket)
+		synctest.Wait()
+
+		stopped := func(what string, err error) {
+			t.Helper()
+
+			if !errors.Is(err, mdns.ErrClosed) {
+				t.Errorf("%s: %v", what, err)
+			}
+		}
+
+		select {
+		case <-opened.Done():
+		default:
+			t.Fatal("still running on a network that can no longer be watched")
+		}
+
+		if err = opened.Err(); !errors.Is(err, mdns.ErrClosed) || !errors.Is(err, errNoSocket) {
+			t.Errorf("stopped with %v", err)
+		}
+
+		stopped("a Browse under way", <-browsed)
+
+		_, err = opened.Announce(t.Context(), mdns.Service{Name: "Oven", Type: "_http._tcp", Port: 80})
+		stopped("a service announced afterwards", err)
+
+		_, err = opened.LookupHost(t.Context(), "oven.local")
+		stopped("a host looked up afterwards", err)
+
+		select {
+		case <-announced.Done():
+		default:
+			t.Error("what it announced has not ended")
+		}
+
+		stopped("what it announced", announced.Err())
+
+		if err = opened.Close(); err != nil {
+			t.Errorf("closing it: %v", err)
+		}
+
+		if err = opened.Err(); !errors.Is(err, errNoSocket) {
+			t.Errorf("closed since, stopped with %v", err)
+		}
+	})
+}
+
+// And what waits for as long as a Peer lives ends when it stops by
+// itself, as it does when the Peer is closed: an Announce that waits its
+// turn to ask for the host's name, and one made while the host has no
+// name, the one it had lost and the next not yet held. Both waited for
+// a Close no one had a reason to call.
+func TestWhatWaitsForAPeerThatStopsByItself(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var network mdnstest.Network
+
+		host := network.Host(wired("en0", "lan", "2"))
+		second, asked, answer := askingOn(t, &network, host)
+
+		waited := make(chan error, 1)
+
+		go func() {
+			_, failed := second.Announce(t.Context(), mdns.Service{Name: "Third", Type: "_http._tcp", Port: 82})
+			waited <- failed
+		}()
+
+		synctest.Wait()
+		host.Fail(errNoSocket)
+
+		if err := <-waited; !errors.Is(err, mdns.ErrClosed) {
+			t.Errorf("an Announce that waited its turn ended with %v", err)
+		}
+
+		close(answer)
+
+		if err := <-asked; !errors.Is(err, mdns.ErrClosed) {
+			t.Errorf("the Announce that was asking ended with %v", err)
+		}
+
+		if err := second.Close(); err != nil {
+			t.Errorf("the Peer closed with %v", err)
+		}
+	})
+
+	synctest.Test(t, func(t *testing.T) {
+		var network mdnstest.Network
+
+		host := network.Host(wired("en0", "lan", "1"))
+
+		opened, err := mdns.Open(t.Context(), mdns.Config{Network: host, Hostname: "kitchen"})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		defer func() { _ = opened.Close() }()
+
+		if _, err = opened.Announce(
+			t.Context(),
+			mdns.Service{Name: "Kitchen", Type: "_http._tcp", Port: 80},
+		); err != nil {
+			t.Fatal(err)
+		}
+
+		time.Sleep(5 * time.Second)
+
+		// Another host takes the name; the watch fails while the next is
+		// asked for.
+		theirs := wire.Record{
+			Name: []string{"kitchen", "local"}, Class: wire.ClassIN, TTL: 120, Flush: true,
+			Data: wire.Address{Addr: netip.MustParseAddr("192.0.2.9")},
+		}
+		other := speaker(t, &network)
+
+		say(t, other, theirs)
+		time.Sleep(600 * time.Millisecond)
+		say(t, other, theirs)
+		time.Sleep(300 * time.Millisecond)
+
+		host.Fail(errNoSocket)
+		synctest.Wait()
+
+		later := make(chan error, 1)
+
+		go func() {
+			_, failed := opened.Announce(t.Context(), mdns.Service{Name: "Oven", Type: "_http._tcp", Port: 81})
+			later <- failed
+		}()
+
+		select {
+		case err = <-later:
+			if !errors.Is(err, mdns.ErrClosed) {
+				t.Errorf("an Announce made afterwards ended with %v", err)
+			}
+		case <-time.After(time.Hour):
+			t.Error("an Announce made afterwards has not ended an hour later")
+		}
+	})
+}

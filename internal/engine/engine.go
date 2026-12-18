@@ -26,7 +26,7 @@ import (
 
 // What can go wrong.
 var (
-	// ErrClosed is an Engine that is closed.
+	// ErrClosed is an Engine that is closed, or that stopped by itself.
 	ErrClosed = errors.New("closed")
 	// ErrInvalid is a question or a record that cannot be said.
 	ErrInvalid = errors.New("not valid in Multicast DNS")
@@ -41,6 +41,19 @@ type Config struct {
 	// Interfaces says which interfaces to be on. Nil is all of them.
 	Interfaces func(transport.Interface) bool
 }
+
+// UnwatchedError is why an Engine stopped by itself: its network ended the
+// watch it lives by, with Cause, and nothing can be heard or said any
+// more.
+type UnwatchedError struct {
+	Cause error
+}
+
+func (u *UnwatchedError) Error() string {
+	return fmt.Sprintf("the network can no longer be watched: %s", u.Cause)
+}
+
+func (u *UnwatchedError) Unwrap() error { return u.Cause }
 
 // Engine is a host on its links.
 type Engine struct {
@@ -57,7 +70,12 @@ type Engine struct {
 	// running is the watch and the readers.
 	running sync.WaitGroup
 	closing sync.Once
-	first   sync.Once
+	// quitting closes quit, once. why is ErrClosed, or what the Engine
+	// stopped by itself for: written before quit is closed, and read
+	// once done is.
+	quitting sync.Once
+	why      error
+	first    sync.Once
 
 	// What follows is the loop's.
 	now    time.Time
@@ -133,6 +151,7 @@ func Open(ctx context.Context, cfg Config) (*Engine, error) {
 
 		if told.Load() {
 			slog.ErrorContext(ctx, "the links can no longer be told of", "error", err)
+			opened.quits(&UnwatchedError{Cause: err})
 
 			return
 		}
@@ -159,18 +178,42 @@ func Open(ctx context.Context, cfg Config) (*Engine, error) {
 }
 
 // Close leaves the network and returns when everything the Engine
-// started has ended. Everything asked of it afterwards is ErrClosed.
+// started has ended. Everything asked of it afterwards is ErrClosed, as
+// it is of an Engine that stopped by itself.
 func (e *Engine) Close() error {
 	// The loop first, while the links are still there to say goodbye on:
 	// a network closes them when it is no longer watched.
+	e.quits(ErrClosed)
 	e.closing.Do(func() {
-		close(e.quit)
 		<-e.done
 		e.stop()
 		e.running.Wait()
 	})
 
 	return nil
+}
+
+// Done is closed when the Engine has stopped: closed, or by itself when
+// its network can no longer be watched.
+func (e *Engine) Done() <-chan struct{} { return e.done }
+
+// Err is why the Engine stopped, once Done is closed: ErrClosed, or an
+// *UnwatchedError. Nil until then.
+func (e *Engine) Err() error {
+	select {
+	case <-e.done:
+		return e.why
+	default:
+		return nil
+	}
+}
+
+// quits ends the loop, for a reason that the first to give one sets.
+func (e *Engine) quits(why error) {
+	e.quitting.Do(func() {
+		e.why = why
+		close(e.quit)
+	})
 }
 
 // do runs something on the loop and waits for it.
