@@ -224,7 +224,7 @@ MTU (§17), and the IP TTL of what a link sends (§11).
 | §8.2 simultaneous probes | compares its records with a rival's as the RFC orders them; holds, or yields and asks again a second later |
 | §8.3 announcing | says its records three times, a second and then two apart, and not again without cause |
 | §8.4 updating | says a changed record again, without asking for its name again; says goodbye to what a shared record was, first |
-| §9 conflicts | goes back to asking when another host says a record of a name that is its alone, at any time; takes another name by `Rename` when it loses; logs each name lost from the fifteenth on |
+| §9 conflicts | goes back to asking when another host says a record of a name and a type that are its alone, at any time; takes another name by `Rename` when it loses; logs each name lost from the fifteenth on |
 | §10 lifetimes | 120 seconds for what names a host, 75 minutes for the rest |
 | §10.1 goodbyes | says so, with a TTL of zero, for everything withdrawn; keeps a second what it is told goodbye for |
 | §10.2 cache flush | marks what is its alone, and says the whole set; forgets, a second later, what it heard of a set more than a second before another said it whole |

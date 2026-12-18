@@ -31,8 +31,10 @@ const (
 	// maxLife is the longest a record is remembered, whatever it says:
 	// more is no lifetime Multicast DNS has a use for.
 	maxLife = 7 * 24 * time.Hour
-	// maxCached is how many records are remembered on a link that no one
-	// asks about: a neighbour cannot make a host remember without end.
+	// maxCached is how many records a link holds before one that no one
+	// asks about is no longer taken in: a neighbour cannot make a host
+	// remember without end. What was taken in while asked about stays
+	// when the asker goes.
 	maxCached = 4096
 	// maxHeld is how many are remembered on a link at all, asked about
 	// or not: what is browsed for is a neighbour's to fill as well.

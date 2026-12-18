@@ -2,7 +2,8 @@ package mdns
 
 import "errors"
 
-// The errors, to test with errors.Is.
+// The errors, to test with errors.Is. Where a call is said to return
+// ctx's error, that is what ended ctx (context.Cause), wrapped.
 var (
 	// ErrInvalid: what was asked cannot be said in the protocol: a name
 	// too long, a type that is not one, a text record past its bounds.
