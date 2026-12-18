@@ -56,10 +56,15 @@ func rename(asked Rename, taken string, tries int, host bool) (string, bool) {
 			return "", false
 		}
 
-		return named[0], true
+		next = named[0]
+	} else if instanceLabel(next) != nil {
+		return "", false
 	}
 
-	return next, instanceLabel(next) == nil
+	// The name taken is no next one. When it is this Peer that holds
+	// it, it is refused at once, with nothing on the network to wait
+	// for: answered again and again, it would be asked for without end.
+	return next, !sameLabel(next, taken)
 }
 
 // systemHost is the name the system gives the host, as one label; and

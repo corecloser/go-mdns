@@ -315,6 +315,21 @@ func TestAServiceWhoseNameIsTaken(t *testing.T) {
 		if _, err = third.Announce(t.Context(), service); !errors.Is(err, mdns.ErrConflict) {
 			t.Errorf("a name that cannot be one: %v", err)
 		}
+
+		// The name taken, answered again, is no other name. It is asked
+		// once, even for a name this Peer holds itself, which is refused
+		// with no time passing.
+		asks := 0
+		service.Name = "Pantry"
+		service.Rename = func(taken string, _ int) (string, bool) {
+			asks++
+
+			return strings.ToUpper(taken), asks < 1000
+		}
+
+		if _, err = third.Announce(t.Context(), service); !errors.Is(err, mdns.ErrConflict) || asks != 1 {
+			t.Errorf("the name taken, answered again: asked %d times, %v", asks, err)
+		}
 	})
 }
 

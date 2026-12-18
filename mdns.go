@@ -88,9 +88,10 @@ type Config struct {
 // Rename is asked what name to take when the one wanted is another's:
 // taken is that name, and tries how many have been refused so far, from
 // one. It answers the next to try, or false to give up, which ends what
-// was being announced with ErrConflict. It is asked when a name is first
-// claimed and whenever a host turns up later with the same one, so it is
-// also how a program learns that it was renamed.
+// was being announced with ErrConflict; the name taken, answered again,
+// gives up too. It is asked when a name is first claimed and whenever a
+// host turns up later with the same one, so it is also how a program
+// learns that it was renamed.
 //
 // A service's is asked with nothing held: it may ask its Announcement
 // its name, which is still the one taken, and change its text. A host's
