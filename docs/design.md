@@ -212,7 +212,7 @@ MTU (§17), and the IP TTL of what a link sends (§11).
 | §5.1 one-shot queries | never sends one: it asks from port 5353 |
 | §5.2 continuous querying | waits 20 to 120 ms before a first question, a second before the next, and doubles from there up to an hour, for as long as something is asked; once a name's one holder has answered, asks only to keep the answer |
 | §5.2 cache maintenance | asks again at 80, 85, 90 and 95% of a record's life, each up to 2% late, only for what is still looked for, and forgets the record at the end |
-| §5.4 unicast responses | asks for one only for what it has to ask as it comes to a link; answers by one when asked, unless the record was not said to all for a quarter of its life |
+| §5.4 unicast responses | asks for one only for what it has to ask as it comes to a link; answers by one when asked, unless the record was not said to all for a quarter of its life, or the address was answered alone ten times in the second: it is then answered to all |
 | §5.5 direct unicast | answers a question sent to it alone as one asking for unicast, when it comes from the link |
 | §6 responding | says only records that are its own; answers within 10 ms for what is its alone, after 20 to 120 ms for what others may also answer, after 400 to 500 ms a question cut short; says no record to all twice in a second, a probe's answer aside |
 | §6 what is heard | takes no response from another port than 5353, and none sent to it alone but for a question it asked that way in the last two seconds |
@@ -220,7 +220,7 @@ MTU (§17), and the IP TTL of what a link sends (§11).
 | §6.2 addresses | says all of an interface's own addresses on it and none of another's; the other family's with them, or that there is none; speaking one family alone, says nothing of the other, and denies nothing of a name that has an address |
 | §6.3 to §6.5 | answers every question of a message, in one message where it can, and with all it has for ANY; says what defends a name at once, whatever else the message asks |
 | §6.6 cooperating | takes the same record from another host as no conflict, and says its own again when the other's is to be forgotten in under half the time |
-| §6.7 legacy unicast | answers a question from another port to that port, the ID and the question repeated, no TTL over ten seconds, no record marked as its alone, no SRV target compressed |
+| §6.7 legacy unicast | answers a question from another port to that port, when it comes from the link, after the wait any answer has, ten times a second for one address at most; the ID and the question repeated, no TTL over ten seconds, no record marked as its alone, no SRV target compressed |
 | §7.1 known answers | says what it knows when it asks, if it has over half its life left; does not say what the asker knows with half of it left; learns nothing from what an asker says it knows |
 | §7.2 many known answers | marks a question cut short and sends the rest after it; waits for the rest of one |
 | §7.3, §7.4 duplicates | does not ask what was just asked, nor answer what was just answered |
@@ -235,7 +235,7 @@ MTU (§17), and the IP TTL of what a link sends (§11).
 | §10.3 links | forgets what it heard on a link that goes down |
 | §10.4 failures | `Reconfirm`: asks three times, and forgets what no one confirms in ten seconds |
 | §10.5 failures seen | forgets what two questions of others, ten seconds apart at most, should have brought and did not in the ten seconds after the second, without asking itself |
-| §11 source address | sends with an IP TTL of 255; takes nothing sent to it alone from off the link |
+| §11 source address | sends with an IP TTL of 255; takes nothing sent to it alone from off the link, and answers alone no source address that is not of the link's prefixes |
 | §14 interfaces | defends its name on every interface, and takes another on all of them when it loses on one; keeps apart two hosts of one name on two links |
 | §15 sharing the port | shares port 5353 with the system's responder |
 | §16 names | UTF-8, compared as DNS does: ASCII letters without their case, every other byte as it is |

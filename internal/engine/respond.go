@@ -33,6 +33,12 @@ const (
 	// A resolver that is not a Multicast DNS one is told no record lasts
 	// over ten seconds (6.7).
 	legacyTTL = 10
+	// An address is answered alone ten times a second on a link, and so
+	// many addresses are counted at a time. The RFC sets no bound: what
+	// is said to all has one, and what is said to one address had none,
+	// which anyone on the link may write as the source of a question.
+	aloneRate    = 10
+	aloneSources = 256
 )
 
 // held is what a link means to answer to a question that was cut short,
@@ -55,8 +61,9 @@ func (e *Engine) questioned(heard *link, arrived arrival) {
 	legacy := arrived.from.Port() != transport.Port
 
 	// A question sent to this host alone is taken from the link, and no
-	// further (5.5).
-	if !arrived.group && !heard.neighbour(source) {
+	// further (5.5); and so is one that can only be answered to its
+	// asker alone, which goes wherever its source says.
+	if (!arrived.group || legacy) && !heard.neighbour(source) {
 		return
 	}
 
@@ -91,8 +98,36 @@ func (e *Engine) questioned(heard *link, arrived arrival) {
 		planned.take(heard, arrived, question, e.now, e.ours(source))
 	}
 
+	e.answer(heard, arrived, planned)
+}
+
+// answer says what was planned in answer to a message of questions, to
+// its asker alone no more often than an address is.
+func (e *Engine) answer(heard *link, arrived arrival, planned plan) {
+	legacy := arrived.from.Port() != transport.Port
+
+	// Past what an address is answered alone, what it asks is answered
+	// to all, which has bounds of its own; or not at all, to a resolver
+	// that would not hear that.
+	if len(planned.alone) > 0 && !heard.spares(arrived.from.Addr().WithZone(""), e.now) {
+		if legacy {
+			return
+		}
+
+		planned.aloud()
+	}
+
 	if legacy {
-		heard.legacy(arrived, planned.alone)
+		// Nothing to say, nothing to keep the message for.
+		if len(planned.alone) == 0 {
+			return
+		}
+
+		e.after(planned.wait(), func() {
+			if e.links[heard.wire] == heard {
+				heard.legacy(arrived, heard.still(planned.alone))
+			}
+		})
 
 		return
 	}
@@ -100,14 +135,31 @@ func (e *Engine) questioned(heard *link, arrived arrival) {
 	e.carry(heard, arrived, planned)
 }
 
+// spares says whether an address may be answered alone once more this
+// second, and counts the answer.
+func (l *link) spares(source netip.Addr, now time.Time) bool {
+	if now.Sub(l.sparedAt) >= time.Second {
+		clear(l.spared)
+		l.sparedAt = now
+	}
+
+	count, counted := l.spared[source]
+	if count >= aloneRate || !counted && len(l.spared) >= aloneSources {
+		return false
+	}
+
+	if l.spared == nil {
+		l.spared = map[netip.Addr]int{}
+	}
+
+	l.spared[source] = count + 1
+
+	return true
+}
+
 // carry does what was planned in answer to a message of questions.
 func (e *Engine) carry(heard *link, arrived arrival, planned plan) {
-	// At once when every question is answered with what is this host's
-	// alone: no one else will answer.
-	wait := time.Duration(0)
-	if !planned.all || !planned.whole {
-		wait = between(sharedLeast, sharedMost)
-	}
+	wait := planned.wait()
 
 	// What defends a name waits for nothing, whatever else the message
 	// asks (6.3): in a message of its own when the rest waits.
@@ -205,6 +257,26 @@ func (p *plan) defend(record *owned) {
 	}
 
 	p.defended[record] = struct{}{}
+}
+
+// aloud has what was to be said to the asker alone said to all.
+func (p *plan) aloud() {
+	for _, record := range p.alone {
+		p.give(record, false, true)
+	}
+
+	p.alone = nil
+}
+
+// wait is how long an answer waits: nothing when every question is
+// answered with what is this host's alone, no one else being about to
+// answer.
+func (p *plan) wait() time.Duration {
+	if p.all && p.whole {
+		return 0
+	}
+
+	return between(sharedLeast, sharedMost)
 }
 
 // offer is a name and a type a message proposes a record of; and the
