@@ -36,7 +36,7 @@ type Options struct {
 	// message can be at all.
 	Limit int
 	// Legacy writes for a resolver that is not a Multicast DNS one,
-	// which may not read a compressed SRV target.
+	// which may not read a compressed SRV target or NSEC next name.
 	Legacy bool
 }
 
@@ -363,8 +363,10 @@ func (w *writer) same(offset int, labels []string) bool {
 }
 
 // data writes a record's data. names says whether names in it may be
-// compressed at all, and target whether an SRV record's may.
-func (w *writer) data(data Data, names, target bool) error {
+// compressed at all, and every whether those may that a resolver which
+// is not a Multicast DNS one reads in full: an SRV record's target
+// (RFC 2782) and an NSEC record's next name (RFC 4034 section 4.1.1).
+func (w *writer) data(data Data, names, every bool) error {
 	switch data := data.(type) {
 	case Address:
 		return w.address(data)
@@ -375,11 +377,11 @@ func (w *writer) data(data Data, names, target bool) error {
 		w.u16(data.Weight)
 		w.u16(data.Port)
 
-		return w.name(data.Target, names && target)
+		return w.name(data.Target, names && every)
 	case Text:
 		return w.text(data)
 	case NSEC:
-		if err := w.name(data.Next, names); err != nil {
+		if err := w.name(data.Next, names && every); err != nil {
 			return err
 		}
 
