@@ -211,7 +211,7 @@ MTU (§17), and the IP TTL of what a link sends (§11).
 | --- | --- |
 | §5.1 one-shot queries | never sends one: it asks from port 5353 |
 | §5.2 continuous querying | waits 20 to 120 ms before a first question, a second before the next, and doubles from there up to an hour, for as long as something is asked; once a name's one holder has answered, asks only to keep the answer |
-| §5.2 cache maintenance | asks again at 80, 85, 90 and 95% of a record's life, each up to 2% late, only for what is still looked for, and forgets the record at the end |
+| §5.2 cache maintenance | asks again at 80, 85, 90 and 95% of a record's life, each up to 2% late, only for what is still looked for, with the question that is asked, and not when a question of the last second asked for the record already; forgets the record at the end |
 | §5.4 unicast responses | asks for one only for what it has to ask as it comes to a link; answers by one when asked, unless the record was not said to all for a quarter of its life, or the address was answered alone ten times in the second: it is then answered to all |
 | §5.5 direct unicast | answers a question sent to it alone as one asking for unicast, when it comes from the link |
 | §6 responding | says only records that are its own; answers within 10 ms for what is its alone, after 20 to 120 ms for what others may also answer, after 400 to 500 ms a question cut short; says no record to all twice in a second, a probe's answer aside |

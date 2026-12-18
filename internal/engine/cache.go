@@ -252,7 +252,11 @@ func (e *Engine) sweepSet(heard *link, key string, kinds map[uint16][]*entry, ki
 }
 
 // refresh asks again about a record that is looked for, when its time
-// to be asked about has come: once, however many of its times have.
+// to be asked about has come: once, however many of its times have, and
+// not when a question said on the link within the last second asked
+// for it already. Every record a question is answered by has that one
+// question and a time of its own: a neighbour that says many would
+// have it said as often.
 func (e *Engine) refresh(heard *link, old *entry) {
 	due := false
 
@@ -261,9 +265,31 @@ func (e *Engine) refresh(heard *link, old *entry) {
 		due = true
 	}
 
-	if due {
-		e.enqueue(heard, wire.Question{Name: old.record.Name, Type: old.record.Type(), Class: wire.ClassIN})
+	// Every record a link keeps comes here each time one is looked at:
+	// nothing is made for one that is not due.
+	if !due {
+		return
 	}
+
+	// The question is the one that is asked: for any type, when no one
+	// asks for the record's own. A name's records of many types then
+	// have one question between them too.
+	key := askKey{name: nameKey(old.record.Name), kind: old.record.Type()}
+	if !slices.ContainsFunc(e.named[key.name], func(asked *asking) bool {
+		return asked.key.kind == key.kind && asked.paces[heard] != nil
+	}) {
+		key.kind = wire.TypeANY
+	}
+
+	// A question asks for what it does not say is known: the records
+	// with half their lives left or less (known). One said within the
+	// second that did not ask for this record leaves it to be asked
+	// about now, or its holder would never be asked for it.
+	if said, was := heard.put[key]; was && e.now.Sub(said) < askAgain && 2*old.expires.Sub(said) <= old.life {
+		return
+	}
+
+	e.enqueue(heard, wire.Question{Name: old.record.Name, Type: key.kind, Class: wire.ClassIN})
 }
 
 // lookup is the records a link has heard that answer a question, and

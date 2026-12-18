@@ -29,6 +29,10 @@ type link struct {
 	// the timer that sends it.
 	asking []wire.Question
 	send   *timer
+	// put is when each question said on the link in the last second
+	// was: a record that comes to be asked about does not have its
+	// question said again that soon.
+	put map[askKey]time.Time
 	// wished is when an answer of our own was last asked for: one sent
 	// to this host alone is taken for two seconds after.
 	wished time.Time

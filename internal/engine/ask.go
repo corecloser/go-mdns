@@ -551,6 +551,16 @@ func (e *Engine) send(via *link) {
 	questions := via.asking
 	via.asking = nil
 
+	for key, when := range via.put {
+		if e.now.Sub(when) >= askAgain {
+			delete(via.put, key)
+		}
+	}
+
+	if via.put == nil {
+		via.put = map[askKey]time.Time{}
+	}
+
 	for len(questions) > 0 {
 		message := wire.NewBuilder(nil, wire.Header{}, wire.Options{Limit: via.room()})
 
@@ -560,6 +570,8 @@ func (e *Engine) send(via *link) {
 			if questions[0].Unicast {
 				via.wished = e.now
 			}
+
+			via.put[askKey{name: nameKey(questions[0].Name), kind: questions[0].Type}] = e.now
 
 			known = append(known, e.known(via, questions[0])...)
 			questions = questions[1:]
