@@ -1048,3 +1048,55 @@ func TestAServicesTextIsHeldToWhatItsNameIsAskedForWith(t *testing.T) {
 		}
 	})
 }
+
+// On a link that carries more than Multicast DNS allows in a packet, an
+// answer too large for one packet is said in several: a browser that
+// comes late finds every service of a host that has many to say.
+func TestAnAnswerLargerThanAPacketOnALinkThatWouldCarryIt(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var network mdnstest.Network
+
+		jumbo := func(name, last string) mdnstest.Port {
+			port := wired(name, "lan", last)
+			port.MTU = 16000
+
+			return port
+		}
+
+		kitchen := peer(t, &network, "kitchen", jumbo("en0", "1"))
+
+		// Twenty services of 800 bytes of text: more than one packet may
+		// hold, less than the link would carry.
+		const services = 20
+
+		filler := bytes.Repeat([]byte("x"), 200)
+
+		for index := range services {
+			_, err := kitchen.Announce(t.Context(), mdns.Service{
+				Name: fmt.Sprintf("Display %d", index), Type: "_http._tcp", Port: 8080,
+				Text: mdns.TXT{
+					{Key: "one", Value: filler},
+					{Key: "two", Value: filler},
+					{Key: "three", Value: filler},
+					{Key: "four", Value: filler},
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		browser := peer(t, &network, "browser", jumbo("eth0", "2"))
+		all := browse(t, browser, mdns.Query{Type: "_http._tcp"})
+
+		// The first answer carries them all: none waits for a question
+		// of its own.
+		time.Sleep(time.Second)
+
+		if found := all.stands(t); len(found) != services {
+			t.Errorf("%d services found a second after they were asked for, of %d", len(found), services)
+		}
+	})
+}
