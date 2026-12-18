@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/forkcloser/go-mdns/internal/wire"
+	"go.farcloser.world/mdns/internal/wire"
 )
 
 // Each bound of the reader and of the writer, held to the byte: a packet

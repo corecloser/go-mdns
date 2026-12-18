@@ -16,10 +16,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/forkcloser/go-xos"
+	"go.farcloser.world/xos"
 
-	"github.com/forkcloser/go-mdns"
-	"github.com/forkcloser/go-mdns/transport"
+	"go.farcloser.world/mdns"
+	"go.farcloser.world/mdns/transport"
 )
 
 // How the command ends.

@@ -9,10 +9,10 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/forkcloser/go-mdns"
-	"github.com/forkcloser/go-mdns/internal/wire"
-	"github.com/forkcloser/go-mdns/mdnstest"
-	"github.com/forkcloser/go-mdns/transport"
+	"go.farcloser.world/mdns"
+	"go.farcloser.world/mdns/internal/wire"
+	"go.farcloser.world/mdns/mdnstest"
+	"go.farcloser.world/mdns/transport"
 )
 
 // speaker is a host that says what a test has it say, to everyone on

@@ -13,10 +13,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/forkcloser/go-mdns"
-	"github.com/forkcloser/go-mdns/internal/wire"
-	"github.com/forkcloser/go-mdns/mdnstest"
-	"github.com/forkcloser/go-mdns/transport"
+	"go.farcloser.world/mdns"
+	"go.farcloser.world/mdns/internal/wire"
+	"go.farcloser.world/mdns/mdnstest"
+	"go.farcloser.world/mdns/transport"
 )
 
 // station is a host that speaks for itself: it says what a test has it

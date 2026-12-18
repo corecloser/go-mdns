@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/forkcloser/go-mdns"
-	"github.com/forkcloser/go-mdns/mdnstest"
+	"go.farcloser.world/mdns"
+	"go.farcloser.world/mdns/mdnstest"
 )
 
 // A Peer closed as Announces come back: Close returns when what the Peer

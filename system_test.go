@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/forkcloser/go-mdns"
-	"github.com/forkcloser/go-mdns/transport"
+	"go.farcloser.world/mdns"
+	"go.farcloser.world/mdns/transport"
 )
 
 // speaks says whether this environment lets a program say something to

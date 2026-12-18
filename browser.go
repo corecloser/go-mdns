@@ -7,8 +7,8 @@ import (
 	"net/netip"
 	"slices"
 
-	"github.com/forkcloser/go-mdns/internal/engine"
-	"github.com/forkcloser/go-mdns/internal/wire"
+	"go.farcloser.world/mdns/internal/engine"
+	"go.farcloser.world/mdns/internal/wire"
 )
 
 // browser is a Browse under way: the questions it asks, what they have

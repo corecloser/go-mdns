@@ -33,8 +33,8 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/forkcloser/go-mdns/internal/engine"
-	"github.com/forkcloser/go-mdns/transport"
+	"go.farcloser.world/mdns/internal/engine"
+	"go.farcloser.world/mdns/transport"
 )
 
 // Family is IPv4 or IPv6.

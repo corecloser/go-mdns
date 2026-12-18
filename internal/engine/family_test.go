@@ -6,10 +6,10 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/forkcloser/go-mdns/internal/engine"
-	"github.com/forkcloser/go-mdns/internal/wire"
-	"github.com/forkcloser/go-mdns/mdnstest"
-	"github.com/forkcloser/go-mdns/transport"
+	"go.farcloser.world/mdns/internal/engine"
+	"go.farcloser.world/mdns/internal/wire"
+	"go.farcloser.world/mdns/mdnstest"
+	"go.farcloser.world/mdns/transport"
 )
 
 // RFC 6762 section 6.2: a responder that takes the two families of an

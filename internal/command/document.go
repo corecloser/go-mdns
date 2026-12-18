@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/forkcloser/go-mdns"
+	"go.farcloser.world/mdns"
 )
 
 // errDocument is a document that does not say what to announce.

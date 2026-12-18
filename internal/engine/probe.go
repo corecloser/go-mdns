@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/forkcloser/go-mdns/internal/wire"
-	"github.com/forkcloser/go-mdns/transport"
+	"go.farcloser.world/mdns/internal/wire"
+	"go.farcloser.world/mdns/transport"
 )
 
 // How RFC 6762 section 8 has a host take a name.

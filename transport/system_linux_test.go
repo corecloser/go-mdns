@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/forkcloser/go-mdns/transport"
+	"go.farcloser.world/mdns/transport"
 )
 
 // Linux hands a socket on the port what is sent to any group a program

@@ -5,7 +5,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/forkcloser/go-mdns/mdnstest"
+	"go.farcloser.world/mdns/mdnstest"
 )
 
 // The announced event says the host a service is on: the one it says

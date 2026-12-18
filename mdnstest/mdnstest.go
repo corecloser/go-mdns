@@ -22,7 +22,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/forkcloser/go-mdns/transport"
+	"go.farcloser.world/mdns/transport"
 )
 
 // Network is wires, and the hosts on them. The zero Network is empty and

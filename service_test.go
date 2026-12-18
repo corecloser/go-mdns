@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/forkcloser/go-mdns"
+	"go.farcloser.world/mdns"
 )
 
 func TestServicesAreHeldToTheirRules(t *testing.T) {

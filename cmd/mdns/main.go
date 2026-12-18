@@ -9,7 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/forkcloser/go-mdns/internal/command"
+	"go.farcloser.world/mdns/internal/command"
 )
 
 func main() {

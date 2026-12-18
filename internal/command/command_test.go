@@ -16,11 +16,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/forkcloser/go-mdns"
-	"github.com/forkcloser/go-mdns/internal/command"
-	"github.com/forkcloser/go-mdns/internal/wire"
-	"github.com/forkcloser/go-mdns/mdnstest"
-	"github.com/forkcloser/go-mdns/transport"
+	"go.farcloser.world/mdns"
+	"go.farcloser.world/mdns/internal/command"
+	"go.farcloser.world/mdns/internal/wire"
+	"go.farcloser.world/mdns/mdnstest"
+	"go.farcloser.world/mdns/transport"
 )
 
 // buffer is what a command says, read while it runs.

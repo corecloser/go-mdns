@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/forkcloser/go-mdns/internal/wire"
-	"github.com/forkcloser/go-mdns/transport"
+	"go.farcloser.world/mdns/internal/wire"
+	"go.farcloser.world/mdns/transport"
 )
 
 // ErrConflict is a name that another host holds.

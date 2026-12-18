@@ -3,7 +3,7 @@ package transport_test
 import (
 	"testing"
 
-	"github.com/forkcloser/go-mdns/transport"
+	"go.farcloser.world/mdns/transport"
 )
 
 func TestTheGroups(t *testing.T) {

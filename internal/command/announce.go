@@ -10,7 +10,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"github.com/forkcloser/go-mdns"
+	"go.farcloser.world/mdns"
 )
 
 // announcing is the services the command announces.

@@ -3,7 +3,7 @@ package mdns_test
 import (
 	"testing"
 
-	"github.com/forkcloser/go-mdns"
+	"go.farcloser.world/mdns"
 )
 
 func TestInterfacesAreChosenByName(t *testing.T) {

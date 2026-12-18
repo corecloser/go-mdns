@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/forkcloser/go-mdns/internal/wire"
-	"github.com/forkcloser/go-mdns/transport"
+	"go.farcloser.world/mdns/internal/wire"
+	"go.farcloser.world/mdns/transport"
 )
 
 // program is the host's network as one program sees it: its links, by

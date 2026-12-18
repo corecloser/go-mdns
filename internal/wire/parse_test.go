@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/forkcloser/go-mdns/internal/wire"
+	"go.farcloser.world/mdns/internal/wire"
 )
 
 // header is a response's, with so many answers.

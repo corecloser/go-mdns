@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/forkcloser/go-mdns/internal/wire"
+	"go.farcloser.world/mdns/internal/wire"
 )
 
 // What RFC 6762 has a cache do, and when.
