@@ -48,8 +48,11 @@ type Environment struct {
 	Network transport.Network
 
 	// saying is held while a line is said: several things happen at
-	// once, and each is said whole.
+	// once, and each is said whole. unsaid is why a line could not be,
+	// after which none is; and stop has the command end, as told to.
 	saying *sync.Mutex
+	unsaid error
+	stop   context.CancelFunc
 }
 
 // Usage is how the command is asked.
@@ -69,7 +72,11 @@ const Usage = `mdns announces services on the local network, and looks for them.
   mdns lookup [--timeout DURATION] HOST
                              find the addresses of a host
 
-Everything is said as JSON, one object on a line. A document is:
+Everything is said as JSON, one object on a line, on standard output; when no
+one reads it any more, the command ends as failed, its goodbyes said. On
+standard error, the line that starts with "mdns" is why the command ended, and
+the others are its log. Told to stop, it says its goodbyes; told again, it ends
+at once. A document is at most one mebibyte, and is:
 
   {"hostname": "kitchen",
    "services": [{"name": "Kitchen display", "type": "_http._tcp", "port": 8080,
@@ -101,9 +108,18 @@ func Run(ctx context.Context, env Environment) int {
 		return Misused
 	}
 
-	env.saying = &sync.Mutex{}
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
 
+	env.saying, env.stop = &sync.Mutex{}, stop
+
+	// What could not be said is why it ended, whatever the verb made of
+	// being stopped.
 	err := verbs[env.Args[0]](ctx, &env, env.Args[1:])
+	if unsaid := env.failed(); unsaid != nil {
+		err = unsaid
+	}
+
 	if err == nil {
 		return Done
 	}
@@ -162,7 +178,24 @@ func (e *Environment) say(what said) {
 	e.saying.Lock()
 	defer e.saying.Unlock()
 
-	_, _ = e.Out.Write(append(line, '\n'))
+	if e.unsaid != nil {
+		return
+	}
+
+	// No one to say it to: a supervisor that has gone, a pipe that is
+	// closed. Nothing more is said, and the command ends.
+	if _, err = e.Out.Write(append(line, '\n')); err != nil {
+		e.unsaid = fmt.Errorf("saying what happens: %w", err)
+		e.stop()
+	}
+}
+
+// failed is why something could not be said, when something could not.
+func (e *Environment) failed() error {
+	e.saying.Lock()
+	defer e.saying.Unlock()
+
+	return e.unsaid
 }
 
 // open opens a Peer on the environment's network.
@@ -327,6 +360,10 @@ func lookup(ctx context.Context, env *Environment, args []string) error {
 	return nil
 }
 
+// maxDocument is the most bytes of a document read from standard input,
+// which whoever writes there sets the length of.
+const maxDocument = 1 << 20
+
 // source is where what to announce comes from: a file, standard input,
 // or flags that say one service.
 type source struct {
@@ -350,7 +387,7 @@ func (s *source) load(ctx context.Context, env *Environment) (wanted, error) {
 		whole := make(chan document, 1)
 
 		go func() {
-			written, err := io.ReadAll(env.In)
+			written, err := io.ReadAll(io.LimitReader(env.In, maxDocument+1))
 			whole <- document{written, err}
 		}()
 
@@ -358,6 +395,10 @@ func (s *source) load(ctx context.Context, env *Environment) (wanted, error) {
 		case got := <-whole:
 			if got.err != nil {
 				return wanted{}, fmt.Errorf("reading standard input: %w", got.err)
+			}
+
+			if len(got.written) > maxDocument {
+				return wanted{}, fmt.Errorf("%w: over %d bytes", errDocument, maxDocument)
 			}
 
 			return read(got.written)

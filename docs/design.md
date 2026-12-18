@@ -176,7 +176,11 @@ offers through one Peer:
   that happens, with its `event`: a service `announced`, with the `name` it has and the
   name `asked` for; `renamed`, when its name was taken and it tries another; `lost` to
   another host for good; and `host`, when the host's own name was taken. What goes wrong goes to standard error, and the command
-  ends with 1; asked wrongly, with 2.
+  ends with 1; asked wrongly, with 2. The line that says why it ended starts with `mdns`; the
+  others there are the library's log.
+- **It is run by a supervisor as it is by hand.** A standard output no one reads any more
+  ends it as failed, its goodbyes said. Told to stop it says them; told again it ends at
+  once. A document on standard input is at most one mebibyte.
 - **It announces until it is told to stop**, and says goodbye for everything on the way
   out. When a name is taken and `rename` is `false`, it withdraws everything and leaves
   with an error: a host half announced is not what was asked for.
