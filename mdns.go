@@ -190,16 +190,26 @@ func Open(ctx context.Context, cfg Config) (*Peer, error) {
 
 	life, stop := context.WithCancel(context.WithoutCancel(ctx))
 
-	return &Peer{
+	made := &Peer{
 		engine: opened, rename: cfg.Rename, addresses: cfg.Addresses, wanted: wanted,
 		life: life, stop: stop, claiming: make(chan struct{}, 1), others: map[string]*elsewhere{},
-	}, nil
+	}
+
+	// What waits for as long as the Peer lives waits no longer than its
+	// engine runs: a Peer that stopped by itself answers as a closed one.
+	made.keeping.Go(func() {
+		<-opened.Done()
+		stop()
+	})
+
+	return made, nil
 }
 
 // Close says goodbye for everything the Peer announces, leaves the
 // network, and returns when everything it started has ended. After it,
 // every call that returns an error returns ErrClosed, and every Browse
-// and Ask in flight ends with it.
+// and Ask in flight ends with it. So it is of a Peer that stopped by
+// itself: see Done.
 func (p *Peer) Close() error {
 	p.stop()
 
@@ -209,6 +219,25 @@ func (p *Peer) Close() error {
 
 	err := p.engine.Close()
 	p.keeping.Wait()
+
+	return translate(err)
+}
+
+// Done is closed when the Peer has stopped: closed, or by itself when
+// its network can no longer be watched, which nothing it does survives.
+// A Peer that stopped by itself answers as a closed one does, and is
+// still to be closed.
+func (p *Peer) Done() <-chan struct{} { return p.engine.Done() }
+
+// Err is why the Peer stopped, once Done is closed: ErrClosed, which
+// wraps what the network gave when the Peer stopped by itself. Nil
+// until then.
+func (p *Peer) Err() error {
+	err := p.engine.Err()
+
+	if alone := (*engine.UnwatchedError)(nil); errors.As(err, &alone) {
+		return fmt.Errorf("%w: %w", ErrClosed, alone)
+	}
 
 	return translate(err)
 }

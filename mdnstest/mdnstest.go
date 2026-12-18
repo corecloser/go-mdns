@@ -116,8 +116,13 @@ func (h *Host) Watch(ctx context.Context, handle func(transport.Event)) error {
 	defer h.unwatch(watching)
 
 	for {
-		for _, event := range watching.take(&h.network.mu) {
+		events, failed := watching.take(&h.network.mu)
+		for _, event := range events {
 			handle(event)
+		}
+
+		if failed != nil {
+			return fmt.Errorf("watching the links: %w", failed)
 		}
 
 		select {
@@ -125,6 +130,18 @@ func (h *Host) Watch(ctx context.Context, handle func(transport.Event)) error {
 			return fmt.Errorf("watching the links: %w", context.Cause(ctx))
 		case <-watching.more:
 		}
+	}
+}
+
+// Fail ends every Watch of the host under way with why, as a network
+// does that can no longer tell of its links.
+func (h *Host) Fail(why error) {
+	h.network.mu.Lock()
+	defer h.network.mu.Unlock()
+
+	for _, watching := range h.watches {
+		watching.failed = why
+		signal(watching.more)
 	}
 }
 
@@ -259,6 +276,8 @@ func (n *Network) addresses() []netip.Prefix {
 type watch struct {
 	events []transport.Event
 	more   chan struct{}
+	// failed is what Fail ended it with.
+	failed error
 }
 
 // tell queues an event, under the network's lock.
@@ -271,14 +290,15 @@ func (w *watch) tell(link *link, change transport.Change) {
 	}
 }
 
-func (w *watch) take(mu *sync.Mutex) []transport.Event {
+// take is what the watch has yet to tell, and what it failed with.
+func (w *watch) take(mu *sync.Mutex) ([]transport.Event, error) {
 	mu.Lock()
 	defer mu.Unlock()
 
 	events := w.events
 	w.events = nil
 
-	return events
+	return events, w.failed
 }
 
 // port is an interface of a host.

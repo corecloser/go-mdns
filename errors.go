@@ -10,6 +10,7 @@ var (
 	ErrInvalid = errors.New("not valid in Multicast DNS")
 	// ErrConflict: a name is another host's, and Rename gave up.
 	ErrConflict = errors.New("the name is taken")
-	// ErrClosed: the Peer is closed, or what was asked of was withdrawn.
+	// ErrClosed: the Peer is closed or stopped by itself (see Peer.Done),
+	// or what was asked of was withdrawn.
 	ErrClosed = errors.New("closed")
 )

@@ -165,6 +165,13 @@ func TestAHostsNameIsHeldToText(t *testing.T) {
 func asking(t *testing.T, network *mdnstest.Network) (*mdns.Peer, chan error, chan struct{}) {
 	t.Helper()
 
+	return askingOn(t, network, network.Host(wired("en0", "lan", "2")))
+}
+
+// askingOn is asking, on a host a test keeps hold of.
+func askingOn(t *testing.T, network *mdnstest.Network, host *mdnstest.Host) (*mdns.Peer, chan error, chan struct{}) {
+	t.Helper()
+
 	first := peer(t, network, "kitchen", wired("en0", "lan", "1"))
 
 	if _, err := first.Announce(
@@ -178,7 +185,7 @@ func asking(t *testing.T, network *mdnstest.Network) (*mdns.Peer, chan error, ch
 	asked, answer := make(chan error, 1), make(chan struct{})
 
 	second, err := mdns.Open(t.Context(), mdns.Config{
-		Network: network.Host(wired("en0", "lan", "2")), Hostname: "kitchen",
+		Network: host, Hostname: "kitchen",
 		Rename: func(string, int) (string, bool) {
 			select {
 			case renaming <- struct{}{}:
