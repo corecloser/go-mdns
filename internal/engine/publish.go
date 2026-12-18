@@ -75,6 +75,15 @@ type standing struct {
 	timer *timer
 	// initial says the Publication waits for this link to be ready.
 	initial bool
+	// disputed is the names another host said were its own here, since
+	// the names were last held: what this host said of them is not its
+	// to take back, unless it holds them again. owed is what Update
+	// dropped meanwhile and is not taken back yet: what it does with it
+	// waits for the names to be held again, or lost. ending says one
+	// was lost in the message being taken.
+	disputed []string
+	owed     []*owned
+	ending   bool
 }
 
 // owned is a record answered for on a link.
@@ -645,6 +654,28 @@ func forget(stood *standing, before []*owned) {
 	}
 }
 
+// part says goodbye for the records a standing no longer has, by
+// whichever set said them. What takes a record's place is its goodbye,
+// once said; and while the names are asked for again, nothing is said
+// yet of what has another in its place, or of a name another host said
+// was its own: that waits for the names to be held again, or lost.
+func part(stood *standing, before []*owned) {
+	gone := slices.DeleteFunc(slices.Clone(before), func(old *owned) bool {
+		return !old.given || slices.Contains(stood.records, old) || stood.link.kept(old, stood) ||
+			stood.live && stood.replaced(old)
+	})
+
+	waits := func(old *owned) bool { return stood.disputes(old) || !stood.live && stood.replaced(old) }
+
+	for _, old := range gone {
+		if waits(old) {
+			stood.owed = append(stood.owed, old)
+		}
+	}
+
+	stood.link.goodbye(slices.DeleteFunc(gone, waits))
+}
+
 // update changes a Publication's records, on the loop.
 func (e *Engine) update(published *Publication, records []wire.Record) error {
 	if published.ended() {
@@ -678,11 +709,7 @@ func (e *Engine) update(published *Publication, records []wire.Record) error {
 		stood.link.denials = nil
 		forget(stood, before)
 
-		// What others may say too is not replaced by what is new: it is
-		// said goodbye to, by whichever set said it.
-		stood.link.goodbye(slices.DeleteFunc(slices.Clone(before), func(old *owned) bool {
-			return old.unique() || !old.given || slices.Contains(stood.records, old) || stood.link.kept(old, stood)
-		}))
+		part(stood, before)
 	}
 
 	// Said now, or as soon as ten a minute allows.
@@ -720,8 +747,9 @@ func (p *Publication) ended() bool {
 }
 
 // end stops answering for a Publication, and says why. Its neighbours
-// are told goodbye where its records were said, but for the names
-// another host took: those are no longer its to speak of.
+// are told goodbye where its records were said, but for a name another
+// host took, on the links where it did: that one is no longer its to
+// speak of there.
 func (e *Engine) end(published *Publication, why error) {
 	if published.ended() {
 		return
@@ -754,9 +782,11 @@ func (e *Engine) lower(stood *standing) {
 
 	// What another set says here too is not gone; and what others may
 	// say too may have been said by a set that is gone, this one having
-	// said nothing yet.
-	via.goodbye(slices.DeleteFunc(slices.Clone(stood.records), func(old *owned) bool {
-		return via.kept(old, stood) || !old.given || !stood.live && old.unique()
+	// said nothing yet. A name another host said was its own is that
+	// host's to speak of: what it says of it has this host's records
+	// forgotten. What Update dropped and nothing took back goes too.
+	via.goodbye(slices.DeleteFunc(slices.Concat(stood.records, stood.owed), func(old *owned) bool {
+		return via.kept(old, stood) || !old.given || stood.disputes(old)
 	}))
 
 	via.standing = slices.DeleteFunc(via.standing, func(one *standing) bool { return one == stood })

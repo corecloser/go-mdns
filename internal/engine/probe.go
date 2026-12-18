@@ -200,6 +200,12 @@ func (e *Engine) settle(stood *standing) {
 	stood.live, stood.sent, stood.said = true, 0, 0
 	stood.link.denials = nil
 
+	// The names are this host's, whoever said otherwise: what was
+	// dropped from under them meanwhile is its to take back.
+	owed := slices.DeleteFunc(stood.owed, stood.replaced)
+	stood.disputed, stood.owed = nil, nil
+
+	stood.link.goodbye(owed)
 	e.announce(stood)
 	e.told(stood.pub)
 }
@@ -315,15 +321,43 @@ func (e *Engine) taken(stood *standing, record wire.Record, key string, local bo
 	switch {
 	case !slices.ContainsFunc(stood.records, held):
 		// A name that is not this host's alone: no one having it.
-	case !stood.live && stood.sent > 0:
-		// While asking: any record of the name is someone having it.
-		e.loses(record.Name)
-		e.end(stood.pub, ErrConflict)
-	case stood.live && typed:
+	case !stood.live:
+		// While asking: any record of the name is someone having it,
+		// and the set ends with the message. Before the first question
+		// it is only noted: the question will have it said again.
+		stood.dispute(key)
+
+		if stood.sent > 0 && !stood.ending {
+			e.loses(record.Name)
+
+			stood.ending = true
+		}
+	case typed:
 		// While answering: the name is asked for again, which says
 		// which of the two keeps it (section 9).
 		e.loses(record.Name)
+		stood.dispute(key)
 		e.claim(stood)
+	}
+}
+
+// disputes says whether a record is of a name another host said was its
+// own.
+func (s *standing) disputes(record *owned) bool {
+	return record.unique() && slices.Contains(s.disputed, record.key)
+}
+
+// replaced says whether a record that is this host's alone has another
+// in its place: said with the bit that has its hearers forget the rest
+// of the set, that one is its goodbye.
+func (s *standing) replaced(record *owned) bool {
+	return record.unique() && slices.ContainsFunc(s.set(record), (*owned).unique)
+}
+
+// dispute notes a name another host said was its own.
+func (s *standing) dispute(key string) {
+	if !slices.Contains(s.disputed, key) {
+		s.disputed = append(s.disputed, key)
 	}
 }
 

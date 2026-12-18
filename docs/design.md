@@ -223,10 +223,10 @@ MTU (§17), and the IP TTL of what a link sends (§11).
 | §8.1 probing | waits up to 250 ms, then asks three times, 250 ms apart, for any record of a name that is to be its alone, asking for unicast; after fifteen conflicts with no ten seconds between two, waits five before each try, until ten seconds pass without one |
 | §8.2 simultaneous probes | compares its records with a rival's as the RFC orders them; holds, or yields and asks again a second later |
 | §8.3 announcing | says its records three times, a second and then two apart, and not again without cause |
-| §8.4 updating | says a changed record again, without asking for its name again; says goodbye to what a shared record was, first |
+| §8.4 updating | says a changed record again, without asking for its name again; says goodbye first to what is no more and has nothing said in its place |
 | §9 conflicts | goes back to asking when another host says a record of a name and a type that are its alone, at any time; takes another name by `Rename` when it loses; logs each name lost from the fifteenth on |
 | §10 lifetimes | 120 seconds for what names a host, 75 minutes for the rest |
-| §10.1 goodbyes | says so, with a TTL of zero, for everything withdrawn; keeps a second what it is told goodbye for |
+| §10.1 goodbyes | says so, with a TTL of zero, for everything withdrawn, but what it said of a name another host took, on the links where it did; keeps a second what it is told goodbye for |
 | §10.2 cache flush | marks what is its alone, and says the whole set; forgets, a second later, what it heard of a set more than a second before another said it whole |
 | §10.3 links | forgets what it heard on a link that goes down |
 | §10.4 failures | `Reconfirm`: asks three times, and forgets what no one confirms in ten seconds |
