@@ -3,6 +3,7 @@ package mdns
 import (
 	"fmt"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -92,8 +93,11 @@ func withoutRoot(written string) string {
 }
 
 // String writes a name as ParseName reads it, without a trailing dot:
-// a dot or a backslash in a label escaped, and any byte that is not
-// printable ASCII as "\DDD".
+// text as it is, a dot or a backslash in a label escaped, and as
+// "\DDD" the bytes of what is not text: a control character, of ASCII
+// or of the block above it, and any byte that is not part of a UTF-8
+// character. A name comes from whoever is on the network, and what is
+// written of it is safe to print.
 func (n Name) String() string {
 	var written strings.Builder
 
@@ -102,16 +106,22 @@ func (n Name) String() string {
 			written.WriteByte('.')
 		}
 
-		for _, char := range []byte(label) {
+		for label != "" {
+			char, size := utf8.DecodeRuneInString(label)
+
 			switch {
 			case char == '.' || char == '\\':
 				written.WriteByte('\\')
-				written.WriteByte(char)
-			case char < ' ' || char > '~':
-				fmt.Fprintf(&written, "\\%03d", char)
+				written.WriteRune(char)
+			case unicode.IsControl(char) || char == utf8.RuneError && size == 1:
+				for _, raw := range []byte(label[:size]) {
+					fmt.Fprintf(&written, "\\%03d", raw)
+				}
 			default:
-				written.WriteByte(char)
+				written.WriteString(label[:size])
 			}
+
+			label = label[size:]
 		}
 	}
 
