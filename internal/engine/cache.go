@@ -410,31 +410,44 @@ func (e *Engine) Reconfirm(record wire.Record) error {
 		return ErrInvalid
 	}
 
+	question := wire.Question{Name: record.Name, Type: record.Type(), Class: wire.ClassIN}
+
 	return e.do(func() {
 		for _, heard := range e.links {
+			var doubted []*entry
+
 			for _, one := range heard.records(nameKey(record.Name), record.Type()) {
 				// A text record is its name's one: whichever was heard is
 				// the one doubted, as what a program read of it need not
 				// be every byte it had.
 				if (bytes.Equal(one.raw, raw) || record.Type() == wire.TypeTXT) && one.doubted.IsZero() {
-					e.doubt(heard, one)
+					doubted = append(doubted, one)
 				}
+			}
+
+			if len(doubted) > 0 {
+				e.doubt(heard, question, doubted)
 			}
 		}
 	})
 }
 
-// doubt gives a record ten seconds to be confirmed, and asks about it:
-// twice, as RFC 6762 section 10.4 has it, and once more.
-func (e *Engine) doubt(heard *link, doubted *entry) {
-	doubted.doubted = e.now.Add(doubt)
-	e.look(heard, doubted)
+// doubt gives records of one name and type ten seconds to be confirmed,
+// and asks about them: twice, as RFC 6762 section 10.4 has it, and once
+// more. They are asked about together, as their question is one: a time
+// to ask for each would say it once for each, in as many messages, when
+// the link sends between two of them.
+func (e *Engine) doubt(heard *link, question wire.Question, doubted []*entry) {
+	for _, one := range doubted {
+		one.doubted = e.now.Add(doubt)
+		e.look(heard, one)
+	}
 
-	question := wire.Question{Name: doubted.record.Name, Type: doubted.record.Type(), Class: wire.ClassIN}
+	still := func(one *entry) bool { return !one.doubted.IsZero() }
 
 	for _, wait := range []time.Duration{0, reconfirmTwo, reconfirmTwo * (unanswered + 1)} {
 		e.after(wait, func() {
-			if e.links[heard.wire] == heard && !doubted.doubted.IsZero() {
+			if e.links[heard.wire] == heard && slices.ContainsFunc(doubted, still) {
 				e.enqueue(heard, question)
 			}
 		})

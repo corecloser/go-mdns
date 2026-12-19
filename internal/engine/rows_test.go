@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/netip"
 	"reflect"
+	"slices"
+	"strconv"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -958,6 +960,73 @@ func TestATextRecordInDoubt(t *testing.T) {
 			t.Errorf("lost %s after it was doubted", lost.at.Sub(doubted))
 		}
 	})
+}
+
+// Text records of one name that are doubted together have one question
+// between them, said once at each of its three times: not once for each
+// record, in as many messages. How many they are is varied because what
+// goes wrong is a matter of the order in which the times of one moment
+// are taken, which is not the same for two as for five.
+func TestTextRecordsInDoubtTogether(t *testing.T) {
+	t.Parallel()
+
+	for held := 2; held <= 9; held++ {
+		t.Run(strconv.Itoa(held), func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				var network mdnstest.Network
+
+				name := []string{"Kitchen", "_http", "_tcp", "local"}
+				text := func(said string) wire.Record {
+					return wire.Record{
+						Name:  name,
+						Class: wire.ClassIN,
+						TTL:   4500,
+						Data:  wire.Text{Strings: []string{said}},
+					}
+				}
+
+				other := join(t, &network, port("en0", lan, 2))
+				asked := open(t, engine.Config{Network: network.Host(port("en0", lan, 1))})
+				asking := ask(t, asked, engine.Question{Name: name, Type: wire.TypeTXT})
+
+				for one := range held {
+					other.answer(t, "en0", text(fmt.Sprint("path=/", one)))
+					asking.next(t, engine.Found)
+				}
+
+				// Past the questions that double, for a while.
+				time.Sleep(70 * time.Second)
+				other.drain()
+
+				doubted := time.Now()
+
+				if err := asked.Reconfirm(text("path=/0")); err != nil {
+					t.Fatal(err)
+				}
+
+				for range held {
+					if lost := asking.next(t, engine.Lost); lost.at.Sub(doubted) != 10*time.Second {
+						t.Errorf("lost %s after it was doubted", lost.at.Sub(doubted))
+					}
+				}
+
+				var questions []time.Duration
+
+				for len(other.heard) > 0 {
+					if said := <-other.heard; !said.Header.Response && len(said.Questions) == 1 &&
+						said.Questions[0].Type == wire.TypeTXT {
+						questions = append(questions, said.at.Sub(doubted))
+					}
+				}
+
+				if want := []time.Duration{0, time.Second, 3 * time.Second}; !slices.Equal(questions, want) {
+					t.Errorf("asked about after %s, want %s", questions, want)
+				}
+			})
+		})
+	}
 }
 
 // A set may have records and a host both: the host adds its addresses
