@@ -93,7 +93,8 @@ func TestAQuestionForEverythingOfAName(t *testing.T) {
 			t.Fatalf("asked again after %s, knowing %+v", again.at.Sub(first.at), again.Answers)
 		}
 
-		// Asked about again as it gets old, by its own type.
+		// Asked about again as it gets old, with the question that is
+		// asked: no one asks for its own type.
 		for {
 			question := other.next()
 			if question.at.Sub(first.at) < 70*time.Second {
@@ -101,7 +102,7 @@ func TestAQuestionForEverythingOfAName(t *testing.T) {
 			}
 
 			if want := []wire.Question{
-				{Name: hostName(), Type: wire.TypeA, Class: wire.ClassIN},
+				{Name: hostName(), Type: wire.TypeANY, Class: wire.ClassIN},
 			}; !reflect.DeepEqual(
 				question.Questions,
 				want,

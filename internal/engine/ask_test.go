@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strconv"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -736,4 +737,148 @@ func TestAnAskEnds(t *testing.T) {
 			t.Errorf("opening on no network: %v", err)
 		}
 	})
+}
+
+// The records that answer a question have that one question between
+// them, and each a time of its own to be asked about: many that a
+// neighbour says at once have the question said when the first comes
+// due, and not again within a second, however many they are. So for
+// the records of one type, and for those of as many types when any
+// type is asked for.
+func TestManyRecordsAskedAboutTogether(t *testing.T) {
+	t.Parallel()
+
+	const many = 300
+
+	// The four times of a record good for a second are within one
+	// second; those of one good for a hundred are each up to two
+	// seconds late.
+	for _, row := range []struct {
+		life  uint32
+		kinds bool
+		most  int
+	}{{1, false, 1}, {100, false, 12}, {1, true, 1}, {100, true, 12}} {
+		t.Run(fmt.Sprintf("%d seconds, of many types %t", row.life, row.kinds), func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				var network mdnstest.Network
+
+				question := engine.Question{Name: typeName(), Type: wire.TypePTR}
+				records := make([]wire.Record, many)
+
+				for index := range records {
+					records[index] = pointer(strconv.Itoa(index), row.life)
+				}
+
+				if row.kinds {
+					question.Type = wire.TypeANY
+
+					for index := range records {
+						// A type of its own for each, none that has a meaning.
+						records[index].Data = wire.Opaque{
+							Kind:  uint16(2000 + index),
+							Bytes: []byte{1},
+						}
+					}
+				}
+
+				other := join(t, &network, port("en0", lan, 2))
+				ask(t, open(t, engine.Config{Network: network.Host(port("en0", lan, 1))}), question)
+
+				// The Ask's own questions come about 7, 15, 31, 63 and
+				// 127 seconds after it began: none in the last fifth
+				// of these records' lives, which is looked at.
+				time.Sleep(8 * time.Second)
+				other.answer(t, "en0", records...)
+
+				const (
+					before = 790 * time.Millisecond
+					rest   = time.Second - before
+				)
+
+				time.Sleep(time.Duration(row.life) * before)
+				other.drain()
+
+				var asked []time.Time
+
+				for end := time.After(time.Duration(row.life) * rest); end != nil; {
+					select {
+					case message := <-other.heard:
+						if len(message.Questions) > 0 {
+							asked = append(asked, message.at)
+						}
+					case <-end:
+						end = nil
+					}
+				}
+
+				if len(asked) == 0 || len(asked) > row.most {
+					t.Errorf("asked %d times about %d records, want 1 to %d", len(asked), many, row.most)
+				}
+
+				for index := 1; index < len(asked); index++ {
+					if apart := asked[index].Sub(asked[index-1]); apart < time.Second {
+						t.Fatalf("asked again after %s", apart)
+					}
+				}
+			})
+		})
+	}
+}
+
+// Records good for two seconds, first said a third of a second apart
+// by a host that answers for them: one question asks for those that
+// are past half their lives and says the others are known, so that
+// those have to be asked about again within the second. None is lost.
+// Which records a question finds past half their lives goes by the
+// waits the two hosts draw: the more tries, the more of them.
+func TestShortLivedRecordsThatAreHeld(t *testing.T) {
+	t.Parallel()
+
+	const (
+		tries = 16
+		held  = 4
+	)
+
+	for range tries {
+		synctest.Test(t, func(t *testing.T) {
+			var network mdnstest.Network
+
+			holder := open(t, engine.Config{Network: network.Host(port("en0", lan, 2))})
+			asking := ask(
+				t,
+				open(t, engine.Config{Network: network.Host(port("en0", lan, 1))}),
+				engine.Question{Name: typeName(), Type: wire.TypePTR},
+			)
+
+			for index := range held {
+				set := engine.Set{Records: []wire.Record{pointer(strconv.Itoa(index), 2)}}
+				if result := <-publish(t, holder, set); result.err != nil {
+					t.Fatal(result.err)
+				}
+
+				time.Sleep(300 * time.Millisecond)
+			}
+
+			time.Sleep(10 * time.Minute)
+			synctest.Wait()
+
+			found := 0
+
+			for len(asking.told) > 0 {
+				switch change := <-asking.told; change.change {
+				case engine.Found:
+					found++
+				case engine.Lost:
+					t.Errorf("lost %+v, which its holder answers for", change.answer.Record)
+				case engine.Changed:
+				}
+			}
+
+			if found != held {
+				t.Errorf("found %d records of %d", found, held)
+			}
+		})
+	}
 }
