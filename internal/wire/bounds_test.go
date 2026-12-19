@@ -89,9 +89,8 @@ func TestTheBoundsOfARecordsData(t *testing.T) {
 	} {
 		if read, err := wire.Parse(
 			packet(head(0, 1), data),
-		); err != nil || read.Dropped != 1 ||
-			len(read.Answers) != 0 {
-			t.Errorf("%s: %v, dropped %d, %d answers", what, err, read.Dropped, len(read.Answers))
+		); err != nil || len(read.Answers) != 0 {
+			t.Errorf("%s: %v, %d answers", what, err, len(read.Answers))
 		}
 	}
 
@@ -103,9 +102,8 @@ func TestTheBoundsOfARecordsData(t *testing.T) {
 	} {
 		if read, err := wire.Parse(
 			packet(head(0, 2), data, address),
-		); err != nil || read.Dropped != 1 ||
-			len(read.Answers) != 1 {
-			t.Errorf("%s: %v, dropped %d, %d answers", what, err, read.Dropped, len(read.Answers))
+		); err != nil || len(read.Answers) != 1 {
+			t.Errorf("%s: %v, %d answers", what, err, len(read.Answers))
 		}
 	}
 }

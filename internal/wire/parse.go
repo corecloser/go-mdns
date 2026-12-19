@@ -8,7 +8,7 @@ import (
 
 // Parse reads a message. A packet that cannot be read to its end is
 // ErrMalformed, and nothing of it is to be used. A record whose data is
-// not what its type has is left out and counted, the rest standing:
+// not what its type has is left out, the rest standing:
 // RFC 6762 has a message survive a record its reader cannot make out.
 //
 // Nothing read keeps a hold on the packet.
@@ -47,8 +47,6 @@ func Parse(packet []byte) (Message, error) {
 
 			if kept {
 				*into = append(*into, record)
-			} else {
-				parsed.Dropped++
 			}
 		}
 	}

@@ -111,7 +111,7 @@ func TestARecordThatCannotBeMadeOutIsLeftOut(t *testing.T) {
 		packet := header(3) + good + bad + good
 
 		got, err := wire.Parse([]byte(packet))
-		if err != nil || got.Dropped != 1 || !reflect.DeepEqual(got.Answers, []wire.Record{want, want}) {
+		if err != nil || !reflect.DeepEqual(got.Answers, []wire.Record{want, want}) {
 			t.Errorf("%s: read as %+v, %v", what, got, err)
 		}
 	}
@@ -132,7 +132,7 @@ func TestNamesInOtherDataAreReadInFull(t *testing.T) {
 		record("\x05other\xc0\x14", alias, "\xc0\x0c")
 
 	got, err := wire.Parse([]byte(packet))
-	if err != nil || got.Dropped != 0 || len(got.Answers) != 4 {
+	if err != nil || len(got.Answers) != 4 {
 		t.Fatalf("read as %+v, %v", got, err)
 	}
 
@@ -278,8 +278,6 @@ func FuzzParse(f *testing.F) {
 		}
 
 		again, err := wire.Parse(builder.Bytes())
-		read.Dropped = 0
-
 		if err != nil || !reflect.DeepEqual(again, read) {
 			t.Fatalf("read as\n%+v\nthen as\n%+v, %v", read, again, err)
 		}
