@@ -1,0 +1,14 @@
+description: "Multicast DNS (RFC 6762) and DNS-based service discovery (RFC 6763) for Go: a responder and a browser over IPv4 and IPv6, on Linux, macOS and Windows, on the standard library alone"
+topics:
+  - bonjour
+  - dns-sd
+  - go
+  - go-library
+  - golang
+  - mdns
+  - multicast-dns
+  - networking
+  - rfc6762
+  - rfc6763
+  - service-discovery
+  - zeroconf
