@@ -126,7 +126,14 @@ type Link interface {
 	// anything else.
 	Multicast(p []byte) error
 	// Unicast sends p to one address and port on this link, from port
-	// 5353, with an IP TTL or hop limit of 255.
+	// 5353, with an IP TTL or hop limit of 255. It leaves by the link's
+	// interface or not at all, whatever other way the host has to the
+	// address, and from an address of the link: on the host's own
+	// network, the one of the prefix the address is in, and for an
+	// address in none, one the system chooses. An address of the host
+	// itself is the exception: where the system reaches it inside the
+	// host, as macOS does an IPv4 one, the packet gets there by no
+	// interface, and from an address that may not be the link's.
 	Unicast(p []byte, to netip.AddrPort) error
 	// Close gives the link up. A Read under way returns.
 	Close() error
