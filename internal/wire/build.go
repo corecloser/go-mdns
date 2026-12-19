@@ -67,15 +67,20 @@ func NewBuilder(buf []byte, header Header, options Options) *Builder {
 
 	flags := uint16(header.Opcode)&nibble<<opcodeShift | uint16(header.RCode)&nibble
 
-	for flag, set := range map[uint16]bool{
-		flagResponse:      header.Response,
-		flagAuthoritative: header.Authoritative,
-		flagTruncated:     header.Truncated,
-		flagRecursion:     header.RecursionDesired,
-	} {
-		if set {
-			flags |= flag
-		}
+	if header.Response {
+		flags |= flagResponse
+	}
+
+	if header.Authoritative {
+		flags |= flagAuthoritative
+	}
+
+	if header.Truncated {
+		flags |= flagTruncated
+	}
+
+	if header.RecursionDesired {
+		flags |= flagRecursion
 	}
 
 	built.out.u16(header.ID)

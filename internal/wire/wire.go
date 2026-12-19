@@ -108,9 +108,6 @@ type Message struct {
 	Answers     []Record
 	Authorities []Record
 	Additionals []Record
-	// Dropped is how many records were left out because their data was
-	// not what their type has: the rest of the message stands.
-	Dropped int
 }
 
 // Data is a record's data: Address, Pointer, Service, Text, NSEC or
