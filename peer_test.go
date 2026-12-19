@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/netip"
 	"reflect"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -208,6 +209,15 @@ func TestWhatAPeerRefuses(t *testing.T) {
 
 	if err = peer.Ask(t.Context(), mdns.Question{Type: mdns.TypeA}, nil); !errors.Is(err, mdns.ErrInvalid) {
 		t.Errorf("a question for no name: %v", err)
+	}
+
+	// Said to be not valid, once.
+	if _, err = peer.Publish(
+		t.Context(),
+		mdns.Records{},
+	); !errors.Is(err, mdns.ErrInvalid) ||
+		strings.Count(err.Error(), mdns.ErrInvalid.Error()) != 1 {
+		t.Errorf("no record to publish: %v", err)
 	}
 
 	host := mdns.Name{"kitchen", "local"}
