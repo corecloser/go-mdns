@@ -83,7 +83,6 @@ type Engine struct {
 	links  map[transport.Link]*link
 	asked  map[askKey]*asking
 	named  map[string][]*asking
-	sweep  *timer
 
 	// pubs is what is published; seq orders its records; lost is how
 	// many names were lost with no ten seconds between two, and lostAt

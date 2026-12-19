@@ -284,9 +284,15 @@ func (e *Engine) watch(watching *watcher, question wire.Question) {
 		}
 	}
 
-	// What was heard and not looked for is looked for now: its times to
-	// be asked about are to be counted from here.
-	e.soon(e.now)
+	// What was heard of the name and not looked for is looked for now:
+	// its times to be asked about are to be counted from here.
+	for _, via := range e.links {
+		for _, known := range via.cache[key.name] {
+			for _, one := range known.by {
+				e.look(via, one)
+			}
+		}
+	}
 }
 
 // unwatch takes someone who asks from a question, which is asked no
@@ -744,31 +750,29 @@ func (e *Engine) asKnown(heard *link, key askKey, theirs map[said]struct{}) {
 // one question it should be answered to. Two of them and ten seconds
 // with no answer, and the record is forgotten.
 func (e *Engine) missing(heard *link, key askKey, theirs map[said]struct{}) {
-	held := heard.cache[key.name]
-
 	// A question for one type is against the records of that type: a
 	// name may hold thousands of others, and a message as many questions.
 	if key.kind != wire.TypeANY {
-		e.unanswered(key.name, key.kind, held[key.kind], theirs)
+		e.unanswered(heard, key.kind, heard.records(key.name, key.kind), theirs)
 
 		return
 	}
 
-	for kind, records := range held {
-		e.unanswered(key.name, kind, records, theirs)
+	for kind, known := range heard.cache[key.name] {
+		e.unanswered(heard, kind, known.by, theirs)
 	}
 }
 
 // unanswered counts a question against the records held of a name and a
 // type that its asker does not say it knows.
-func (e *Engine) unanswered(name string, kind uint16, held []*entry, theirs map[said]struct{}) {
-	for _, one := range held {
-		if _, known := theirs[said{name, kind, string(one.raw)}]; known || !one.alive(e.now) {
+func (e *Engine) unanswered(heard *link, kind uint16, held map[string]*entry, theirs map[said]struct{}) {
+	for data, one := range held {
+		if _, known := theirs[said{one.key, kind, data}]; known || !one.alive(e.now) {
 			continue
 		}
 
 		if one.passedOver(e.now) {
-			e.soon(one.since.Add(doubt))
+			e.look(heard, one)
 		}
 	}
 }

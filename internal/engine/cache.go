@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"container/heap"
 	"math/rand/v2"
 	"slices"
 	"time"
@@ -41,11 +42,31 @@ const (
 	maxHeld = 4 * maxCached
 )
 
+// set is the records a link has heard of a name, of one type.
+type set struct {
+	// by is them, by their data.
+	by map[string]*entry
+	// flushed is when one that is its holder's alone last took the
+	// others with it.
+	flushed time.Time
+}
+
+// records is the records a link has heard of a name, of one type.
+func (l *link) records(key string, kind uint16) map[string]*entry {
+	if known := l.cache[key][kind]; known != nil {
+		return known.by
+	}
+
+	return nil
+}
+
 // entry is a record heard on a link.
 type entry struct {
 	record wire.Record
-	// raw is its data with no name compressed: what tells it from
-	// another record of its name and type.
+	// key is its name as names are compared, and raw its data with no
+	// name compressed: what tells it from another record of its name
+	// and type.
+	key string
 	raw []byte
 	// heard is when it was last said, life for how long it was said to
 	// last then, and expires when it is forgotten.
@@ -62,6 +83,40 @@ type entry struct {
 	// doubted is when it is forgotten for want of a confirmation, when
 	// it was said not to be true.
 	doubted time.Time
+	// at is when it is next looked at, and index where it is among the
+	// records of its link that wait to be: below zero when it is not.
+	at    time.Time
+	index int
+}
+
+// byTime is the records a link has heard, the one to look at soonest
+// first.
+type byTime []*entry
+
+func (b *byTime) Len() int           { return len(*b) }
+func (b *byTime) Less(i, j int) bool { return (*b)[i].at.Before((*b)[j].at) }
+
+func (b *byTime) Swap(i, j int) {
+	(*b)[i], (*b)[j] = (*b)[j], (*b)[i]
+	(*b)[i].index, (*b)[j].index = i, j
+}
+
+func (b *byTime) Push(pushed any) {
+	if one, ok := pushed.(*entry); ok {
+		one.index = len(*b)
+		*b = append(*b, one)
+	}
+}
+
+func (b *byTime) Pop() any {
+	old := *b
+	last := old[len(old)-1]
+	last.index = -1
+	// Not a slice of the same: what is forgotten would be kept by the
+	// room it leaves.
+	*b = slices.Delete(old, len(old)-1, len(old))
+
+	return last
 }
 
 // refresh is when the record is next asked about, if it is looked for.
@@ -103,44 +158,43 @@ func (e *Engine) learn(heard *link, record wire.Record) {
 	}
 
 	key, kind := nameKey(record.Name), record.Type()
-	set := heard.cache[key][kind]
-	known := slices.IndexFunc(set, func(one *entry) bool { return bytes.Equal(one.raw, raw) })
+	known := heard.cache[key][kind]
+	fresh := heard.records(key, kind)[string(raw)]
 
 	// A goodbye: what is known goes in a second, and nothing is learned.
 	if record.TTL == 0 {
-		if known >= 0 {
-			e.shorten(set[known])
+		if fresh != nil {
+			e.shorten(heard, fresh)
 		}
 
 		return
 	}
 
 	// The record is its holder's alone: what else was heard of its name
-	// and type more than a second ago goes with it.
-	for index, other := range set {
-		if record.Flush && index != known && e.now.Sub(other.heard) > grace {
-			e.shorten(other)
-		}
+	// and type goes with it.
+	if record.Flush && known != nil {
+		e.alone(heard, known, fresh)
 	}
 
 	life := min(time.Duration(record.TTL)*time.Second, maxLife)
 
-	var fresh *entry
-
 	switch {
-	case known >= 0:
-		fresh = set[known]
-	case heard.cached >= maxCached && !e.interested(heard, key, kind), heard.cached >= maxHeld:
+	case fresh != nil:
+	case len(heard.due) >= maxCached && !e.interested(heard, key, kind), len(heard.due) >= maxHeld:
 		return
 	default:
-		fresh = &entry{raw: raw}
+		fresh = &entry{key: key, raw: raw, index: -1}
 
 		if heard.cache[key] == nil {
-			heard.cache[key] = map[uint16][]*entry{}
+			heard.cache[key] = map[uint16]*set{}
 		}
 
-		heard.cache[key][kind] = append(set, fresh)
-		heard.cached++
+		if known == nil {
+			known = &set{by: map[string]*entry{}}
+			heard.cache[key][kind] = known
+		}
+
+		known.by[string(raw)] = fresh
 
 		defer e.touched(heard, key)
 	}
@@ -151,14 +205,32 @@ func (e *Engine) learn(heard *link, record wire.Record) {
 	// life would put every refresh after the end of a shorter.
 	fresh.late = rand.N(life*refreshLate/percent + 1) // #nosec G404 -- a delay, not a secret
 
-	e.soon(fresh.next(e.now, e.interested(heard, key, kind)))
+	e.look(heard, fresh)
+}
+
+// alone leaves a second to live to what a link heard of a name and a
+// type more than a second ago, but for one record: the one heard now,
+// which is its holder's alone (section 10.2). Once for all that is
+// heard at one time: what the first left has just been heard.
+func (e *Engine) alone(heard *link, known *set, but *entry) {
+	if known.flushed.Equal(e.now) {
+		return
+	}
+
+	known.flushed = e.now
+
+	for _, other := range known.by {
+		if other != but && e.now.Sub(other.heard) > grace {
+			e.shorten(heard, other)
+		}
+	}
 }
 
 // shorten leaves a record a second to live, if it had more.
-func (e *Engine) shorten(short *entry) {
+func (e *Engine) shorten(heard *link, short *entry) {
 	if last := e.now.Add(grace); last.Before(short.expires) {
 		short.expires = last
-		e.soon(last)
+		e.look(heard, short)
 	}
 }
 
@@ -174,81 +246,90 @@ func (n *entry) next(now time.Time, wanted bool) time.Time {
 	return when
 }
 
-// soon makes sure the cache is looked at by a time.
-func (e *Engine) soon(when time.Time) {
-	if e.sweep != nil && e.sweep.index >= 0 && !when.Before(e.sweep.at) {
+// look has a record looked at when it next needs to be. Whatever brings
+// that time forward comes here: a time kept too long is a record
+// forgotten late, or not asked about.
+func (e *Engine) look(heard *link, one *entry) {
+	one.at = one.next(e.now, e.interested(heard, one.key, one.record.Type()))
+
+	if one.index < 0 {
+		heap.Push(&heard.due, one)
+	} else {
+		heap.Fix(&heard.due, one.index)
+	}
+
+	e.soon(heard)
+}
+
+// soon makes sure a link's records are looked at by the time the first
+// of them needs to be.
+func (e *Engine) soon(heard *link) {
+	if len(heard.due) == 0 {
 		return
 	}
 
-	e.cancel(e.sweep)
-	e.sweep = e.at(when, e.swept)
+	first := heard.due[0].at
+	if heard.sweep != nil && heard.sweep.index >= 0 && !first.Before(heard.sweep.at) {
+		return
+	}
+
+	e.cancel(heard.sweep)
+	heard.sweep = e.at(first, func() { e.swept(heard) })
 }
 
-// swept looks at every record: forgets those whose time has come, asks
-// again about those that are looked for and getting old, and says when
-// to look next.
-func (e *Engine) swept() {
-	e.sweep = nil
+// swept looks at the records of a link whose time has come, and at no
+// other: forgets those that are over, and asks again about those that
+// are looked for and getting old.
+func (e *Engine) swept(heard *link) {
+	heard.sweep = nil
 
-	var next time.Time
+	var lost []string
 
-	for _, heard := range e.links {
-		for key, kinds := range heard.cache {
-			lost := 0
+	for len(heard.due) > 0 && !heard.due[0].at.After(e.now) {
+		one := heard.due[0]
 
-			for kind := range kinds {
-				forgot, at := e.sweepSet(heard, key, kinds, kind)
-				lost, next = lost+forgot, sooner(next, at)
-			}
+		if !one.alive(e.now) {
+			heap.Pop(&heard.due)
+			heard.drop(one)
 
-			if len(kinds) == 0 {
-				delete(heard.cache, key)
-			}
+			lost = append(lost, one.key)
 
-			if heard.cached -= lost; lost > 0 {
-				e.touched(heard, key)
-			}
+			continue
 		}
-	}
 
-	if !next.IsZero() {
-		e.soon(next)
-	}
-}
-
-// sooner is the sooner of two times, no time being later than any.
-func sooner(one, other time.Time) time.Time {
-	if one.IsZero() || !other.IsZero() && other.Before(one) {
-		return other
-	}
-
-	return one
-}
-
-// sweepSet looks at the records of a name, of one type. It says how many
-// it forgot, and when those it kept next need looking at: no time, when
-// it kept none.
-func (e *Engine) sweepSet(heard *link, key string, kinds map[uint16][]*entry, kind uint16) (int, time.Time) {
-	set := kinds[kind]
-	kept := slices.DeleteFunc(set, func(one *entry) bool { return !one.alive(e.now) })
-
-	if kinds[kind] = kept; len(kept) == 0 {
-		delete(kinds, kind)
-	}
-
-	var next time.Time
-
-	wanted := e.interested(heard, key, kind)
-
-	for _, one := range kept {
+		wanted := e.interested(heard, one.key, one.record.Type())
 		if wanted {
 			e.refresh(heard, one)
 		}
 
-		next = sooner(next, one.next(e.now, wanted))
+		one.at = one.next(e.now, wanted)
+
+		heap.Fix(&heard.due, 0)
 	}
 
-	return len(set) - len(kept), next
+	// Once for a name, however many of its records went.
+	slices.Sort(lost)
+
+	for _, key := range slices.Compact(lost) {
+		e.touched(heard, key)
+	}
+
+	e.soon(heard)
+}
+
+// drop takes a record out of what a link has heard.
+func (l *link) drop(one *entry) {
+	kinds, kind := l.cache[one.key], one.record.Type()
+
+	delete(kinds[kind].by, string(one.raw))
+
+	if len(kinds[kind].by) == 0 {
+		delete(kinds, kind)
+	}
+
+	if len(kinds) == 0 {
+		delete(l.cache, one.key)
+	}
 }
 
 // refresh asks again about a record that is looked for, when its time
@@ -265,8 +346,7 @@ func (e *Engine) refresh(heard *link, old *entry) {
 		due = true
 	}
 
-	// Every record a link keeps comes here each time one is looked at:
-	// nothing is made for one that is not due.
+	// A record looked at ahead of its time is not due.
 	if !due {
 		return
 	}
@@ -297,12 +377,12 @@ func (e *Engine) refresh(heard *link, old *entry) {
 func (l *link) lookup(key string, kind uint16, now time.Time) []*entry {
 	var found []*entry
 
-	for held, set := range l.cache[key] {
+	for held, known := range l.cache[key] {
 		if kind != wire.TypeANY && kind != held {
 			continue
 		}
 
-		for _, one := range set {
+		for _, one := range known.by {
 			if one.alive(now) {
 				found = append(found, one)
 			}
@@ -332,7 +412,7 @@ func (e *Engine) Reconfirm(record wire.Record) error {
 
 	return e.do(func() {
 		for _, heard := range e.links {
-			for _, one := range heard.cache[nameKey(record.Name)][record.Type()] {
+			for _, one := range heard.records(nameKey(record.Name), record.Type()) {
 				// A text record is its name's one: whichever was heard is
 				// the one doubted, as what a program read of it need not
 				// be every byte it had.
@@ -348,7 +428,7 @@ func (e *Engine) Reconfirm(record wire.Record) error {
 // twice, as RFC 6762 section 10.4 has it, and once more.
 func (e *Engine) doubt(heard *link, doubted *entry) {
 	doubted.doubted = e.now.Add(doubt)
-	e.soon(doubted.doubted)
+	e.look(heard, doubted)
 
 	question := wire.Question{Name: doubted.record.Name, Type: doubted.record.Type(), Class: wire.ClassIN}
 

@@ -282,6 +282,50 @@ func TestARecordThatIsItsHoldersAlone(t *testing.T) {
 	})
 }
 
+// Each record that is its holder's alone takes what was heard more than
+// a second before it, however soon it comes after another that did:
+// what the first left, for having been heard within its second, the
+// next takes.
+func TestTwoThatAreTheirHoldersAloneWithinASecond(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var network mdnstest.Network
+
+		other := join(t, &network, port("en0", lan, 2))
+		asking := ask(
+			t,
+			open(t, engine.Config{Network: network.Host(port("en0", lan, 1))}),
+			engine.Question{Name: hostName(), Type: wire.TypeA},
+		)
+
+		other.next()
+		other.answer(t, "en0", address(50, false))
+		asking.next(t, engine.Found)
+
+		time.Sleep(700 * time.Millisecond)
+		other.answer(t, "en0", address(51, true))
+		asking.next(t, engine.Found)
+
+		time.Sleep(700 * time.Millisecond)
+
+		said := time.Now()
+
+		other.answer(t, "en0", address(52, true))
+		asking.next(t, engine.Found)
+
+		if lost := asking.next(
+			t,
+			engine.Lost,
+		); lost.at.Sub(said) != time.Second ||
+			!reflect.DeepEqual(lost.answer.Record, address(50, false)) {
+			t.Errorf("lost %+v after %s", lost.answer.Record, lost.at.Sub(said))
+		}
+
+		asking.nothing(t)
+	})
+}
+
 // Section 6.1: a name whose holder says it has no record of a type is
 // asked no more for one.
 func TestANameThatHasNoRecordOfAType(t *testing.T) {
@@ -820,6 +864,118 @@ func TestManyRecordsAskedAboutTogether(t *testing.T) {
 				for index := 1; index < len(asked); index++ {
 					if apart := asked[index].Sub(asked[index-1]); apart < time.Second {
 						t.Fatalf("asked again after %s", apart)
+					}
+				}
+			})
+		})
+	}
+}
+
+// A link holds as many records of one name that is asked for as it
+// holds at all, said at one time. Each is told of and each is lost when
+// its life is over, and the question that asks about them as they get
+// old is said once a second and no more. So for records that are their
+// holder's alone as for those that are not: of those said at one time,
+// none takes the place of another.
+func TestALinkFullOfOneName(t *testing.T) {
+	t.Parallel()
+
+	const (
+		full = 16384
+		life = 10 * time.Second
+	)
+
+	for _, alone := range []bool{false, true} {
+		t.Run(fmt.Sprintf("their holder's alone %t", alone), func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				var network mdnstest.Network
+
+				records := make([]wire.Record, full)
+
+				for index := range records {
+					records[index] = pointer(strconv.Itoa(index), uint32(life/time.Second))
+					records[index].Flush = alone
+				}
+
+				other := join(t, &network, port("en0", lan, 2))
+				host := open(t, engine.Config{Network: network.Host(port("en0", lan, 1))})
+
+				var (
+					found, lost int
+					first, last time.Time
+				)
+
+				ctx, stop := context.WithCancel(t.Context())
+				ended := make(chan error, 1)
+
+				go func() {
+					ended <- host.Ask(ctx, browse(), func(change engine.Change, _ engine.Answer) {
+						switch change {
+						case engine.Found:
+							found++
+						case engine.Lost:
+							lost++
+
+							if first.IsZero() {
+								first = time.Now()
+							}
+
+							last = time.Now()
+						case engine.Changed:
+						}
+					})
+				}()
+
+				// The Ask's own questions come about 7 and 15 seconds
+				// after it began: none in the last fifth of these
+				// records' lives, which is looked at.
+				time.Sleep(8 * time.Second)
+
+				said := time.Now()
+
+				other.answer(t, "en0", records...)
+				time.Sleep(life * 79 / 100)
+				other.drain()
+
+				var asked []time.Time
+
+				for end := time.After(life * 21 / 100); end != nil; {
+					select {
+					case message := <-other.heard:
+						if len(message.Questions) > 0 {
+							asked = append(asked, message.at)
+						}
+					case <-end:
+						end = nil
+					}
+				}
+
+				synctest.Wait()
+				stop()
+
+				if err := <-ended; !errors.Is(err, context.Canceled) {
+					t.Fatalf("the Ask ended with %v", err)
+				}
+
+				if found != full || lost != full {
+					t.Errorf("found %d records and lost %d, of %d", found, lost, full)
+				}
+
+				if !first.Equal(said.Add(life)) || !last.Equal(said.Add(life)) {
+					t.Errorf("lost from %s to %s after they were said, want %s", first.Sub(said), last.Sub(said), life)
+				}
+
+				// At 80, 85, 90 and 95% of their lives, each up to 2% late:
+				// half a second apart, so every other time has its question.
+				if len(asked) == 0 || len(asked) > 2 {
+					t.Errorf("asked %d times about %d records, want 1 or 2", len(asked), full)
+				}
+
+				for index := 1; index < len(asked); index++ {
+					if apart := asked[index].Sub(asked[index-1]); apart < time.Second {
+						t.Errorf("asked again after %s", apart)
 					}
 				}
 			})

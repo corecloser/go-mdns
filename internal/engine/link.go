@@ -21,9 +21,12 @@ type link struct {
 	// addresses of the other the interface has it does not know.
 	single bool
 
-	// cache is what was heard, by name and then by type.
-	cache  map[string]map[uint16][]*entry
-	cached int
+	// cache is what was heard, by name and then by type; due the same
+	// records by when each next needs looking at, and sweep the timer
+	// that looks at the first.
+	cache map[string]map[uint16]*set
+	due   byTime
+	sweep *timer
 
 	// asking is the questions to go out in the next message, and send
 	// the timer that sends it.
@@ -99,7 +102,7 @@ func (e *Engine) up(arrived transport.Link) {
 		family: family,
 		single: e.cfg.Families == family,
 		addrs:  arrived.Addrs(),
-		cache:  map[string]map[uint16][]*entry{},
+		cache:  map[string]map[uint16]*set{},
 	}
 	e.links[arrived] = added
 
@@ -132,6 +135,7 @@ func (e *Engine) down(gone *link) {
 	delete(e.links, gone.wire)
 	e.cancel(gone.send)
 	e.cancel(gone.replying)
+	e.cancel(gone.sweep)
 
 	for _, waiting := range gone.held {
 		e.cancel(waiting.timer)

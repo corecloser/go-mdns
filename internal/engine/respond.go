@@ -681,6 +681,15 @@ func (e *Engine) reply(heard *link, record *owned, when time.Time, defending boo
 	}
 }
 
+// sooner is the sooner of two times, no time being later than any.
+func sooner(one, other time.Time) time.Time {
+	if one.IsZero() || !other.IsZero() && other.Before(one) {
+		return other
+	}
+
+	return one
+}
+
 // replies says to all what a link has to say and whose time has come,
 // in one message where it fits (6.4).
 func (e *Engine) replies(heard *link) {
