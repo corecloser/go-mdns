@@ -436,8 +436,10 @@ func TestAServiceThatIsSomewhereElse(t *testing.T) {
 			t.Errorf("the host beside the service: %v", err)
 		}
 
+		// The same addresses in another order are the same addresses.
 		second := camera
 		second.Name, second.Port = "Garden camera, low", 555
+		second.Addrs = []netip.Addr{camera.Addrs[1], camera.Addrs[0]}
 
 		low, err := beside.Announce(t.Context(), second)
 		if err != nil {

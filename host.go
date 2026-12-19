@@ -445,18 +445,20 @@ func (p *Peer) give(borrowed *elsewhere, user *Announcement) {
 	p.reach(borrowed)
 }
 
+// sameAddresses says whether two sets of address records are of the
+// same addresses, in whatever order each has them.
 func sameAddresses(one, other []wire.Record) bool {
-	if len(one) != len(other) {
-		return false
-	}
-
-	for index := range one {
-		if one[index].Data != other[index].Data {
-			return false
+	within := func(all, set []wire.Record) bool {
+		for _, record := range all {
+			if !slices.ContainsFunc(set, func(held wire.Record) bool { return held.Data == record.Data }) {
+				return false
+			}
 		}
+
+		return true
 	}
 
-	return true
+	return within(one, other) && within(other, one)
 }
 
 // key is a name as names are compared: without the case of its ASCII
