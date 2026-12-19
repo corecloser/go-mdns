@@ -406,20 +406,18 @@ func (l *hostLink) Unicast(p []byte, dest netip.AddrPort) error {
 		return fmt.Errorf("sending on %s: %w", l.iface.Name, net.ErrClosed)
 	}
 
-	// A link-local address is good on one link: this one.
-	addr := dest.Addr()
-	if addr.Is6() && addr.IsLinkLocalUnicast() {
-		addr = addr.WithZone(l.iface.Name)
-	}
-
 	// By this link's interface, whatever the routing table has for the
 	// address: an address that is not reached by it is not sent to, but
 	// for one of the host itself, which the system reaches inside the
 	// host. The address to send from is said too, for an address the
 	// link has a prefix for: left out, Windows sends to one of the host
-	// itself from none.
+	// itself from none. The address goes with no zone: the interface
+	// said by its index is its scope, and a zone is a name, which Go
+	// reads an index for from what it knew up to a minute ago.
 	_, _, err := l.socket.conn.WriteMsgUDPAddrPort(
-		p, departure(l.family, l.iface.Index, l.source(dest.Addr())), netip.AddrPortFrom(addr, dest.Port()),
+		p,
+		departure(l.family, l.iface.Index, l.source(dest.Addr())),
+		netip.AddrPortFrom(dest.Addr().WithZone(""), dest.Port()),
 	)
 	if err != nil {
 		return fmt.Errorf("sending on %s: %w", l.iface.Name, err)
@@ -688,10 +686,8 @@ func (s *socket) multicast(p []byte, iface Interface, source netip.Addr) error {
 		return fmt.Errorf("sending on %s: %w", iface.Name, err)
 	}
 
-	if s.family == IPv6 {
-		dest = netip.AddrPortFrom(dest.Addr().WithZone(iface.Name), Port)
-	}
-
+	// To the group with no zone, as to one address: the interface just
+	// set is its scope.
 	if _, err = s.conn.WriteToUDPAddrPort(p, dest); err != nil {
 		return fmt.Errorf("sending on %s: %w", iface.Name, err)
 	}
