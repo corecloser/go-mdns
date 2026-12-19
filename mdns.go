@@ -252,11 +252,17 @@ func translate(err error) error {
 	case errors.Is(err, engine.ErrConflict):
 		return ErrConflict
 	case errors.Is(err, engine.ErrInvalid):
-		return fmt.Errorf("%w: %w", ErrInvalid, err)
+		return invalid{err}
 	default:
 		return err
 	}
 }
+
+// invalid is what an engine found not valid, as it says it: it is
+// ErrInvalid, in the engine's words, which begin with ErrInvalid's own.
+type invalid struct{ error }
+
+func (invalid) Is(target error) bool { return target == ErrInvalid }
 
 // Hostname is the name the host answers to now, ending in ".local": the
 // one asked for, or the one it was renamed to. Before anything is

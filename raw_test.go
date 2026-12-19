@@ -72,6 +72,16 @@ func TestARawRecordIsHeldToItsType(t *testing.T) {
 		"a mail exchanger into the message":   {Kind: mx, Bytes: []byte{0, 10, 0xC0, 0x0C}},
 		"a start of authority with no number": {Kind: soa, Bytes: []byte(name + name)},
 		"a denial of nothing":                 {Kind: mdns.TypeNSEC, Bytes: []byte{1, 'a'}},
+		"a message's options":                 {Kind: 41},
+		"the first type kept for no record":   {Kind: 128},
+		"a transaction's key":                 {Kind: 249},
+		"a transaction's signature":           {Kind: 250},
+		"a zone's transfer in part":           {Kind: 251},
+		"a zone's transfer":                   {Kind: 252},
+		"what has to do with a mailbox":       {Kind: 253},
+		"a mail agent":                        {Kind: 254},
+		"any type":                            {Kind: mdns.TypeANY},
+		"no type":                             {Kind: 0},
 	} {
 		if err = peer.ReconfirmRecord(mdns.Record{Name: host, Data: raw}); !errors.Is(err, mdns.ErrInvalid) {
 			t.Errorf("%s: %v", what, err)

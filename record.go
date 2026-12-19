@@ -66,7 +66,8 @@ type (
 	// Raw is a record of a type this package has no word for, as its
 	// bytes, every name in them written in full. For a type whose data
 	// has a shape, an address, a name, a text and the like, bytes that
-	// are not of that shape are ErrInvalid where the record is given.
+	// are not of that shape are ErrInvalid where the record is given, as
+	// is a type that is no record's: 0, 41 and 128 to 255.
 	Raw struct {
 		Kind  Type
 		Bytes []byte

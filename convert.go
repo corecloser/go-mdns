@@ -142,13 +142,21 @@ func wireData(written Data) (wire.Data, error) {
 	}
 }
 
+// notData is the first of the types RFC 6895 section 3.1 keeps, up to
+// 255, for what is a question's alone or a message's alone, a
+// transaction's key or signature say: none of them is a record's.
+const notData Type = 128
+
 // rawData is a record given as its bytes. They are held to what this
 // package writes for what it reads of them: bytes it would drop on
 // hearing them, an address of three bytes say, are a record no host can
 // use, and a name written as a pointer into a message points nowhere
 // in the one the record is said in.
 func rawData(data Raw) (wire.Data, error) {
-	if data.Kind == 0 || data.Kind == TypeANY {
+	// No record's type: none, the one a message's options travel as
+	// (RFC 6891), and those kept for a question or a message alone,
+	// TypeANY the last of them.
+	if data.Kind == 0 || data.Kind == Type(wire.TypeOPT) || data.Kind >= notData && data.Kind <= TypeANY {
 		return nil, fmt.Errorf("%w: a record of type %d", ErrInvalid, data.Kind)
 	}
 
