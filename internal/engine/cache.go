@@ -443,13 +443,45 @@ func (e *Engine) doubt(heard *link, question wire.Question, doubted []*entry) {
 		e.look(heard, one)
 	}
 
-	still := func(one *entry) bool { return !one.doubted.IsZero() }
+	// At once, whatever was asked a moment ago: a question said before
+	// these were in doubt said to know them, and asked no one for them.
+	e.enqueue(heard, question)
 
-	for _, wait := range []time.Duration{0, reconfirmTwo, reconfirmTwo * (unanswered + 1)} {
+	key := askKey{name: nameKey(question.Name), kind: question.Type}
+
+	// The later questions are those of the records of the name and type
+	// that were doubted before these, while the first of them is yet to
+	// be said: every record then has the three.
+	if before := heard.confirming[key]; before != nil {
+		before.doubted = append(before.doubted, doubted...)
+
+		return
+	}
+
+	if heard.confirming == nil {
+		heard.confirming = map[askKey]*confirming{}
+	}
+
+	together := &confirming{doubted: doubted}
+	heard.confirming[key] = together
+
+	for at, wait := range []time.Duration{reconfirmTwo, reconfirmTwo * (unanswered + 1)} {
 		e.after(wait, func() {
-			if e.links[heard.wire] == heard && slices.ContainsFunc(doubted, still) {
+			if at == 0 {
+				delete(heard.confirming, key)
+			}
+
+			still := func(one *entry) bool { return !one.doubted.IsZero() }
+
+			if e.links[heard.wire] == heard && slices.ContainsFunc(together.doubted, still) {
 				e.enqueue(heard, question)
 			}
 		})
 	}
+}
+
+// confirming is the records of one name and type that a link has in
+// doubt and has two more questions to ask about.
+type confirming struct {
+	doubted []*entry
 }

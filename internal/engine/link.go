@@ -36,6 +36,9 @@ type link struct {
 	// was: a record that comes to be asked about does not have its
 	// question said again that soon.
 	put map[askKey]time.Time
+	// confirming is what is in doubt of each name and type, from when it
+	// is doubted until the question is said again.
+	confirming map[askKey]*confirming
 	// wished is when an answer of our own was last asked for: one sent
 	// to this host alone is taken for two seconds after.
 	wished time.Time
