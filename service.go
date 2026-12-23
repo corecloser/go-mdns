@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"go.farcloser.world/mdns/internal/wire"
 )
 
 const (
@@ -102,7 +104,7 @@ func (s *Service) Validate() error {
 	}
 
 	for _, subtype := range s.Subtypes {
-		if subtype == "" || len(subtype) > maxLabel {
+		if subtype == "" || len(subtype) > wire.MaxLabel {
 			return fmt.Errorf("%w: the subtype %q is not one label", ErrInvalid, subtype)
 		}
 	}
@@ -154,7 +156,7 @@ func serviceType(written string) (service, proto string, err error) {
 		return "", "", fmt.Errorf("%w: the type %q is not a service and a protocol", ErrInvalid, written)
 	case !sameLabel(proto, "_tcp") && !sameLabel(proto, "_udp"):
 		return "", "", fmt.Errorf("%w: the type %q is carried by neither _tcp nor _udp", ErrInvalid, written)
-	case len(service) < 2 || service[0] != '_' || len(service) > maxLabel:
+	case len(service) < 2 || service[0] != '_' || len(service) > wire.MaxLabel:
 		return "", "", fmt.Errorf("%w: the type %q does not name a service", ErrInvalid, written)
 	}
 

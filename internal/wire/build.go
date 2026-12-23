@@ -275,7 +275,7 @@ func (w *writer) name(labels []string, compress bool) error {
 	// over the name, where looking for each end among all those written
 	// was the names written times the labels of this one, squared when
 	// they share a long end.
-	var ends [maxName/2 + 1]uint64
+	var ends [MaxName/2 + 1]uint64
 
 	digest := uint64(digestBasis)
 
@@ -298,7 +298,7 @@ func (w *writer) name(labels []string, compress bool) error {
 		}
 
 		w.note(ends[index])
-		w.u8(byte(len(label))) // #nosec G115 -- at most maxLabel, by checkName
+		w.u8(byte(len(label))) // #nosec G115 -- at most MaxLabel, by checkName
 		w.buf = append(w.buf, label...)
 	}
 
@@ -477,14 +477,14 @@ func checkName(labels []string) error {
 	size := 0
 
 	for _, label := range labels {
-		if label == "" || len(label) > maxLabel {
+		if label == "" || len(label) > MaxLabel {
 			return fmt.Errorf("%w: a label of %d bytes", ErrInvalid, len(label))
 		}
 
 		size += 1 + len(label)
 	}
 
-	if size > maxName {
+	if size > MaxName {
 		return fmt.Errorf("%w: a name of %d bytes", ErrInvalid, size)
 	}
 

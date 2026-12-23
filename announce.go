@@ -290,7 +290,7 @@ func (s *Service) records(kind Name, name string, target Name, text TXT) []wire.
 // in one message with the records meant for it.
 func (s *Service) fits(text TXT) error {
 	label, proto, _ := serviceType(s.Type)
-	longest := strings.Repeat("x", maxLabel)
+	longest := strings.Repeat("x", wire.MaxLabel)
 	target := Name{longest, local}
 
 	if s.Host != "" {

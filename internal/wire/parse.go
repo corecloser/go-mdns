@@ -167,8 +167,8 @@ func readName(msg []byte, offset int) ([]string, int, error) {
 
 		switch {
 		case label != nil:
-			if size += 1 + len(label); size > maxName {
-				return nil, 0, fmt.Errorf("%w: a name of over %d bytes", ErrMalformed, maxName)
+			if size += 1 + len(label); size > MaxName {
+				return nil, 0, fmt.Errorf("%w: a name of over %d bytes", ErrMalformed, MaxName)
 			}
 
 			labels = append(labels, string(label))
@@ -208,7 +208,7 @@ func piece(msg []byte, offset, before, hops int) ([]byte, int, error) {
 		target, err := pointer(msg, offset, before, hops)
 
 		return nil, target, err
-	case length > maxLabel || offset+1+length > len(msg):
+	case length > MaxLabel || offset+1+length > len(msg):
 		return nil, 0, fmt.Errorf("%w: a label that is none at byte %d", ErrMalformed, offset)
 	default:
 		return msg[offset+1 : offset+1+length], 0, nil

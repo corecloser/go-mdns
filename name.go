@@ -5,14 +5,11 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"go.farcloser.world/mdns/internal/wire"
 )
 
 const (
-	// maxLabel is the most bytes a label holds, and maxName the most a
-	// name does on the wire, each label's length byte included and the
-	// zero that ends it not (RFC 6762 appendix C).
-	maxLabel = 63
-	maxName  = 255
 	// maxByte is the most a "\DDD" escape may say.
 	maxByte = 255
 	// local is the domain Multicast DNS answers for.
@@ -136,21 +133,27 @@ func (n Name) Validate() error {
 		return fmt.Errorf("%w: a name with no label", ErrInvalid)
 	}
 
-	wire := 0
+	size := 0
 
 	for _, label := range n {
 		switch {
 		case label == "":
 			return fmt.Errorf("%w: %q has an empty label", ErrInvalid, n.String())
-		case len(label) > maxLabel:
-			return fmt.Errorf("%w: %q has a label of %d bytes, over %d", ErrInvalid, n.String(), len(label), maxLabel)
+		case len(label) > wire.MaxLabel:
+			return fmt.Errorf(
+				"%w: %q has a label of %d bytes, over %d",
+				ErrInvalid,
+				n.String(),
+				len(label),
+				wire.MaxLabel,
+			)
 		}
 
-		wire += 1 + len(label)
+		size += 1 + len(label)
 	}
 
-	if wire > maxName {
-		return fmt.Errorf("%w: %q is %d bytes on the wire, over %d", ErrInvalid, n.String(), wire, maxName)
+	if size > wire.MaxName {
+		return fmt.Errorf("%w: %q is %d bytes on the wire, over %d", ErrInvalid, n.String(), size, wire.MaxName)
 	}
 
 	return nil
@@ -205,8 +208,8 @@ func instanceLabel(name string) error {
 	switch {
 	case name == "":
 		return fmt.Errorf("%w: a name that is empty", ErrInvalid)
-	case len(name) > maxLabel:
-		return fmt.Errorf("%w: the name %q is %d bytes, over %d", ErrInvalid, name, len(name), maxLabel)
+	case len(name) > wire.MaxLabel:
+		return fmt.Errorf("%w: the name %q is %d bytes, over %d", ErrInvalid, name, len(name), wire.MaxLabel)
 	}
 
 	return text(name)
