@@ -11,14 +11,13 @@ import (
 	"maps"
 	"net"
 	"net/netip"
-	"os"
 	"runtime"
 	"slices"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
+	"go.farcloser.world/mdns/internal/hosttest"
 	"go.farcloser.world/mdns/internal/wire"
 	"go.farcloser.world/mdns/transport"
 )
@@ -215,7 +214,7 @@ func TestTwoProgramsOnTheHost(t *testing.T) {
 	one, other := run(t), run(t)
 
 	if len(one.links) == 0 {
-		unablef(t, "the host has no interface that carries multicast")
+		hosttest.Unablef(t, "the host has no interface that carries multicast")
 	}
 
 	for at, link := range one.links {
@@ -234,7 +233,7 @@ func TestTwoProgramsOnTheHost(t *testing.T) {
 		said := question(t)
 
 		err := link.Multicast(said)
-		refused(t, err)
+		hosttest.Refused(t, err)
 
 		if err != nil {
 			t.Errorf("sending on %s for family %d: %v", link.Interface().Name, at.family, err)
@@ -360,37 +359,6 @@ func TestProgramsThatBeginTogether(t *testing.T) {
 	}
 }
 
-// refused leaves the test when the environment is what refused a
-// packet to the group.
-func refused(t *testing.T, err error) {
-	t.Helper()
-
-	if errors.Is(err, os.ErrPermission) {
-		unablef(t, "this environment does not let a program send to the group: %v", err)
-	}
-
-	// macOS 15 keeps a program it was not told to trust off the local
-	// network, and says there is no route: GitHub's runners are such,
-	// and nothing in a workflow grants it
-	// (https://github.com/actions/runner-images/issues/10924). Skipped
-	// under CI too: failing there would fail every run.
-	if runtime.GOOS == "darwin" && errors.Is(err, syscall.EHOSTUNREACH) {
-		t.Skipf("macOS keeps this program off the local network: %v", err)
-	}
-}
-
-// unablef leaves a test that cannot be run where it is; and fails it
-// under CI, where a leg that skips has run nothing of its system's code.
-func unablef(t *testing.T, format string, args ...any) {
-	t.Helper()
-
-	if os.Getenv("CI") != "" {
-		t.Fatalf(format, args...)
-	}
-
-	t.Skipf(format, args...)
-}
-
 // What a link says to one address gets there: a resolver at an address
 // of the link's interface, on a port of its own, hears it from port 5353
 // and from an address of the host. Which one is not held: the resolver
@@ -403,7 +371,7 @@ func TestALinkSpeaksToOneAddress(t *testing.T) {
 	running := run(t)
 
 	if len(running.links) == 0 {
-		unablef(t, "the host has no interface that carries multicast")
+		hosttest.Unablef(t, "the host has no interface that carries multicast")
 	}
 
 	every, err := net.InterfaceAddrs()
@@ -440,7 +408,7 @@ func TestALinkSpeaksToOneAddress(t *testing.T) {
 			port := netip.MustParseAddrPort(resolver.LocalAddr().String()).Port()
 
 			err = link.Unicast(said, netip.AddrPortFrom(local, port))
-			refused(t, err)
+			hosttest.Refused(t, err)
 
 			if err != nil {
 				t.Errorf("sending to %s on %s for family %d: %v", local, link.Interface().Name, at.family, err)
@@ -471,7 +439,7 @@ func TestALinkSpeaksByItsInterfaceAlone(t *testing.T) {
 	running := run(t)
 
 	if len(running.links) == 0 {
-		unablef(t, "the host has no interface that carries multicast")
+		hosttest.Unablef(t, "the host has no interface that carries multicast")
 	}
 
 	for at, link := range running.links {

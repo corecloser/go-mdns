@@ -8,13 +8,11 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"os"
-	"runtime"
-	"syscall"
 	"testing"
 	"time"
 
 	"go.farcloser.world/mdns"
+	"go.farcloser.world/mdns/internal/hosttest"
 	"go.farcloser.world/mdns/transport"
 )
 
@@ -52,7 +50,7 @@ func speaks(t *testing.T) {
 		// every interface there is, since one may refuse where another
 		// does not.
 		for {
-			refused(t, link.Multicast(make([]byte, 12)))
+			hosttest.Refused(t, link.Multicast(make([]byte, 12)))
 
 			select {
 			case link = <-up:
@@ -65,9 +63,9 @@ func speaks(t *testing.T) {
 	case err := <-ended:
 		ended <- nil
 
-		unablef(t, "the host's own network cannot be watched here: %v", err)
+		hosttest.Unablef(t, "the host's own network cannot be watched here: %v", err)
 	case <-time.After(time.Second):
-		unablef(t, "the host has no interface that carries multicast")
+		hosttest.Unablef(t, "the host has no interface that carries multicast")
 	}
 }
 
@@ -145,35 +143,4 @@ func TestOnTheHostsOwnNetwork(t *testing.T) {
 	case <-ctx.Done():
 		t.Error("not lost after it was withdrawn")
 	}
-}
-
-// refused leaves the test when the environment is what refused a
-// packet to the group.
-func refused(t *testing.T, err error) {
-	t.Helper()
-
-	if errors.Is(err, os.ErrPermission) {
-		unablef(t, "this environment does not let a program send to the group: %v", err)
-	}
-
-	// macOS 15 keeps a program it was not told to trust off the local
-	// network, and says there is no route: GitHub's runners are such,
-	// and nothing in a workflow grants it
-	// (https://github.com/actions/runner-images/issues/10924). Skipped
-	// under CI too: failing there would fail every run.
-	if runtime.GOOS == "darwin" && errors.Is(err, syscall.EHOSTUNREACH) {
-		t.Skipf("macOS keeps this program off the local network: %v", err)
-	}
-}
-
-// unablef leaves a test that cannot be run where it is; and fails it
-// under CI, where a leg that skips has run nothing of its system's code.
-func unablef(t *testing.T, format string, args ...any) {
-	t.Helper()
-
-	if os.Getenv("CI") != "" {
-		t.Fatalf(format, args...)
-	}
-
-	t.Skipf(format, args...)
 }
