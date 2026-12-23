@@ -154,7 +154,7 @@ func (w *watch) look() {
 
 		switch {
 		case slices.Contains(unseen, place.index):
-		case !still || shape.iface != link.iface || w.sockets[place.family] == nil:
+		case !still || shape.iface != link.iface:
 			link.end()
 			delete(w.links, place)
 
