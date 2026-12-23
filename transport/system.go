@@ -336,7 +336,7 @@ type hostLink struct {
 	mu     sync.Mutex
 	addrs  []netip.Prefix
 	mtu    int
-	joined netip.Addr
+	joined bool
 	sends  []sending
 }
 
@@ -384,21 +384,17 @@ func (l *hostLink) Read(p []byte) (int, netip.AddrPort, bool, error) {
 func (l *hostLink) Multicast(p []byte) error {
 	l.mu.Lock()
 
-	// Decided under the lock a link ends under: an IPv4 link sends from
-	// the address it joined with, and one with none has nowhere to send
-	// from, closed or left without an address.
-	if l.shutDown() || l.family == IPv4 && !l.joined.IsValid() {
+	if l.shutDown() {
 		l.mu.Unlock()
 
 		return fmt.Errorf("sending on %s: %w", l.iface.Name, net.ErrClosed)
 	}
 
-	source := l.joined
 	l.sends = append(l.sends, sending{sum: maphash.Bytes(seed, p), when: time.Now()})
 	l.sends = l.sends[max(0, len(l.sends)-remembered):]
 	l.mu.Unlock()
 
-	return l.socket.multicast(p, l.iface, source)
+	return l.socket.multicast(p, l.iface)
 }
 
 func (l *hostLink) Unicast(p []byte, dest netip.AddrPort) error {
@@ -459,9 +455,9 @@ func (l *hostLink) end() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	if l.joined.IsValid() {
-		_ = l.socket.member(l.iface, l.joined, false)
-		l.joined = netip.Addr{}
+	if l.joined {
+		_ = l.socket.member(l.iface, false)
+		l.joined = false
 	}
 
 	l.once.Do(func() { close(l.closed) })
@@ -476,36 +472,26 @@ func (l *hostLink) shutDown() bool {
 	}
 }
 
-// first is the link's first address: the one it joins the group with
-// and sends from, for IPv4.
-func first(addrs []netip.Prefix) netip.Addr {
-	if len(addrs) == 0 {
-		return netip.Addr{}
-	}
-
-	return addrs[0].Addr()
-}
-
 // join joins the group on the link's interface.
 func (l *hostLink) join() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	l.joined = first(l.addrs)
+	err := l.socket.member(l.iface, true)
+	l.joined = err == nil
 
-	return l.socket.member(l.iface, l.joined, true)
+	return err
 }
 
 // readdress takes the addresses an interface now has, and says whether
-// they are not what the link had. An IPv4 link joins the group by its
-// address: it joins again when that one went.
+// they are not what the link had.
 func (l *hostLink) readdress(shape found) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	// A link its consumer closed has left the group and has no address
-	// it joined with: it follows nothing of what its interface becomes,
-	// and is kept so that the interface is not taken for a new one.
+	// A link its consumer closed has left the group: it follows nothing
+	// of what its interface becomes, and is kept so that the interface
+	// is not taken for a new one.
 	if l.shutDown() {
 		return false
 	}
@@ -517,12 +503,6 @@ func (l *hostLink) readdress(shape found) bool {
 	}
 
 	l.addrs = shape.addrs
-
-	if l.family == IPv4 && l.joined != first(shape.addrs) {
-		_ = l.socket.member(l.iface, l.joined, false)
-		l.joined = first(shape.addrs)
-		_ = l.socket.member(l.iface, l.joined, true)
-	}
 
 	return true
 }
@@ -631,9 +611,11 @@ func (s *socket) configure() error {
 	})
 }
 
-// member joins the group on an interface, or leaves it. An IPv4
-// interface is named by one of its addresses, an IPv6 one by its index.
-func (s *socket) member(iface Interface, addr netip.Addr, join bool) error {
+// member joins the group on an interface, or leaves it. The interface
+// is named by its index in both families, never by an address: one that
+// is gone names no interface, and macOS then leaves the group on the
+// first that had joined it.
+func (s *socket) member(iface Interface, join bool) error {
 	raw, err := s.conn.SyscallConn()
 	if err != nil {
 		return fmt.Errorf("reaching the socket: %w", err)
@@ -641,12 +623,7 @@ func (s *socket) member(iface Interface, addr netip.Addr, join bool) error {
 
 	return control(raw, func(handle uintptr) error {
 		if s.family == IPv4 {
-			option := syscall.IP_DROP_MEMBERSHIP
-			if join {
-				option = syscall.IP_ADD_MEMBERSHIP
-			}
-
-			return setMember4(handle, option, &syscall.IPMreq{Multiaddr: Group(IPv4).As4(), Interface: addr.As4()})
+			return setMember4(handle, iface.Index, join)
 		}
 
 		option := syscall.IPV6_LEAVE_GROUP
@@ -664,7 +641,7 @@ func (s *socket) member(iface Interface, addr netip.Addr, join bool) error {
 }
 
 // multicast sends a packet to the group by one interface.
-func (s *socket) multicast(p []byte, iface Interface, source netip.Addr) error {
+func (s *socket) multicast(p []byte, iface Interface) error {
 	raw, err := s.conn.SyscallConn()
 	if err != nil {
 		return fmt.Errorf("reaching the socket: %w", err)
@@ -677,7 +654,7 @@ func (s *socket) multicast(p []byte, iface Interface, source netip.Addr) error {
 
 	err = control(raw, func(handle uintptr) error {
 		if s.family == IPv4 {
-			return setAddr4(handle, syscall.IPPROTO_IP, syscall.IP_MULTICAST_IF, source.As4())
+			return setMulticast4(handle, iface.Index)
 		}
 
 		return setInt(handle, syscall.IPPROTO_IPV6, syscall.IPV6_MULTICAST_IF, iface.Index)

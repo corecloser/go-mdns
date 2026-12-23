@@ -20,27 +20,6 @@ func setInt(handle uintptr, level, option, value int) error {
 	return nil
 }
 
-func setAddr4(handle uintptr, level, option int, addr [4]byte) error {
-	if err := syscall.SetsockoptInet4Addr(int(handle), level, option, addr); err != nil { // #nosec G115 -- a descriptor
-		return fmt.Errorf("setting socket option %d: %w", option, err)
-	}
-
-	return nil
-}
-
-func setMember4(handle uintptr, option int, member *syscall.IPMreq) error {
-	if err := syscall.SetsockoptIPMreq(
-		int(handle),
-		syscall.IPPROTO_IP,
-		option,
-		member,
-	); err != nil { // #nosec G115 -- a descriptor
-		return fmt.Errorf("setting socket option %d: %w", option, err)
-	}
-
-	return nil
-}
-
 func setMember6(handle uintptr, option int, member *syscall.IPv6Mreq) error {
 	if err := syscall.SetsockoptIPv6Mreq(
 		int(handle),

@@ -37,17 +37,56 @@ func setInt(handle uintptr, level, option, value int) error {
 	return nil
 }
 
-func setAddr4(handle uintptr, level, option int, addr [4]byte) error {
-	if err := syscall.SetsockoptInet4Addr(syscall.Handle(handle), level, option, addr); err != nil {
+// byIndex names an interface by its index where the system asks for
+// one of its addresses: an address whose first byte is zero is read as
+// the index the other three are.
+func byIndex(index int) ([4]byte, error) {
+	const widest = 1<<24 - 1
+
+	if index <= 0 || index > widest {
+		return [4]byte{}, fmt.Errorf("naming interface %d: %w", index, syscall.EINVAL)
+	}
+
+	return [4]byte{0, byte(index >> 16), byte(index >> 8), byte(index)}, nil // #nosec G115 -- each a byte of it
+}
+
+// setMember4 joins the IPv4 group on the interface of an index, or
+// leaves it.
+func setMember4(handle uintptr, index int, join bool) error {
+	option := syscall.IP_DROP_MEMBERSHIP
+	if join {
+		option = syscall.IP_ADD_MEMBERSHIP
+	}
+
+	named, err := byIndex(index)
+	if err != nil {
+		return err
+	}
+
+	member := &syscall.IPMreq{Multiaddr: Group(IPv4).As4(), Interface: named}
+
+	if err = syscall.SetsockoptIPMreq(syscall.Handle(handle), syscall.IPPROTO_IP, option, member); err != nil {
 		return fmt.Errorf("setting socket option %d: %w", option, err)
 	}
 
 	return nil
 }
 
-func setMember4(handle uintptr, option int, member *syscall.IPMreq) error {
-	if err := syscall.SetsockoptIPMreq(syscall.Handle(handle), syscall.IPPROTO_IP, option, member); err != nil {
-		return fmt.Errorf("setting socket option %d: %w", option, err)
+// setMulticast4 has what is sent to an IPv4 group leave by the
+// interface of an index.
+func setMulticast4(handle uintptr, index int) error {
+	named, err := byIndex(index)
+	if err != nil {
+		return err
+	}
+
+	if err = syscall.SetsockoptInet4Addr(
+		syscall.Handle(handle),
+		syscall.IPPROTO_IP,
+		syscall.IP_MULTICAST_IF,
+		named,
+	); err != nil {
+		return fmt.Errorf("setting socket option %d: %w", syscall.IP_MULTICAST_IF, err)
 	}
 
 	return nil
