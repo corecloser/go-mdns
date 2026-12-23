@@ -682,3 +682,68 @@ func TestAllTheLinksThereWere(t *testing.T) {
 		}
 	}
 }
+
+// Shared is a link's word that its host was watched already when its own
+// watch began (transport.Link, Shared: "whether another program of the
+// host had port 5353 when the link's network began to be watched"): of
+// every link of that watch, one that comes later included, and for as
+// long as the watch lasts, the first program gone or not.
+func TestALinkOfAHostAlreadyWatchedIsShared(t *testing.T) {
+	t.Parallel()
+
+	var network mdnstest.Network
+
+	host := network.Host(mdnstest.Port{Interface: "en0", Wire: "lan"})
+
+	first := watch(t, host)
+	for _, link := range first.links(t) {
+		if link.Shared() {
+			t.Errorf("a link of the first watch, of family %d, is shared", link.Family())
+		}
+	}
+
+	second := watch(t, host)
+	for _, link := range second.links(t) {
+		if !link.Shared() {
+			t.Errorf("a link of the second watch, of family %d, is not shared", link.Family())
+		}
+	}
+
+	host.Plug(mdnstest.Port{Interface: "later", Wire: "lan"})
+
+	for _, link := range first.links(t) {
+		if link.Shared() {
+			t.Errorf("a link of the first watch that came later, of family %d, is shared", link.Family())
+		}
+	}
+
+	later := second.links(t)
+
+	first.stop()
+
+	if err := <-first.ended; !errors.Is(err, context.Canceled) {
+		t.Fatalf("the first watch ended with %v", err)
+	}
+
+	for _, link := range later {
+		if !link.Shared() {
+			t.Errorf(
+				"a link of the second watch, of family %d, is no longer shared once the first is gone",
+				link.Family(),
+			)
+		}
+	}
+
+	second.stop()
+
+	if err := <-second.ended; !errors.Is(err, context.Canceled) {
+		t.Fatalf("the second watch ended with %v", err)
+	}
+
+	// A host nobody watches any more is had alone again.
+	for _, link := range watch(t, host).links(t) {
+		if link.Shared() {
+			t.Errorf("a link of the only watch, of family %d, is shared", link.Family())
+		}
+	}
+}

@@ -19,7 +19,9 @@ import (
 // carries multicast, for each family it has an address of. The loopback
 // and point-to-point links are left out, and on macOS Apple's wireless
 // direct links (awdl, llw). It shares port 5353 with the system's own
-// responder, when there is one.
+// responder, when there is one: its links are then Shared, and what is
+// sent to the host alone, a question as an answer, is the system's to
+// hand to either, which on macOS is never this one.
 //
 // It looks at the host's interfaces every two seconds: one that comes,
 // goes or changes its addresses is told of within that time.
@@ -42,6 +44,10 @@ const (
 	remembered = 64
 	// readAgain is how long a socket that gave an error is left alone.
 	readAgain = 100 * time.Millisecond
+	// A port that is refused is asked for again this many times, this
+	// long apart.
+	bindTries = 20
+	bindAgain = time.Millisecond
 	// hops is the IP TTL and the hop limit everything is sent with: RFC
 	// 6762 section 11.
 	hops = 255
@@ -367,6 +373,8 @@ func (l *hostLink) MTU() int {
 	return l.mtu
 }
 
+func (l *hostLink) Shared() bool { return l.socket.shared }
+
 //revive:disable-next-line:function-result-limit // Link's Read, which says who sent and how
 func (l *hostLink) Read(p []byte) (int, netip.AddrPort, bool, error) {
 	// A link that is closed reads nothing, whatever had arrived.
@@ -556,6 +564,8 @@ func (l *hostLink) sent(arrived packet) bool {
 type socket struct {
 	family Family
 	conn   *net.UDPConn
+	// shared says another program had the port when this one was opened.
+	shared bool
 	// sending is held while a packet goes to the group: which interface
 	// it leaves by is the socket's to say, one packet at a time.
 	sending sync.Mutex
@@ -569,11 +579,9 @@ func open(ctx context.Context, family Family) (*socket, error) {
 		network, address = "udp6", "[::]"
 	}
 
-	sharing := net.ListenConfig{Control: func(_, _ string, raw syscall.RawConn) error { return control(raw, share) }}
-
-	listening, err := sharing.ListenPacket(ctx, network, fmt.Sprintf("%s:%d", address, Port))
+	listening, shared, err := bind(ctx, network, fmt.Sprintf("%s:%d", address, Port))
 	if err != nil {
-		return nil, fmt.Errorf("listening on %s: %w", network, err)
+		return nil, err
 	}
 
 	conn, ok := listening.(*net.UDPConn)
@@ -583,7 +591,7 @@ func open(ctx context.Context, family Family) (*socket, error) {
 		return nil, fmt.Errorf("listening on %s: %w", network, errNoSocket)
 	}
 
-	opened := &socket{family: family, conn: conn}
+	opened := &socket{family: family, conn: conn, shared: shared}
 
 	if err = opened.configure(); err != nil {
 		_ = conn.Close()
@@ -594,8 +602,38 @@ func open(ctx context.Context, family Family) (*socket, error) {
 	return opened, nil
 }
 
-// configure has the socket say where packets come in, and send with the
-// TTL the protocol asks for, to the group on the host itself as well.
+// bind has the port, and says whether another program had it first.
+func bind(ctx context.Context, network, local string) (net.PacketConn, bool, error) {
+	// RFC 6762 section 15.1's test: a port another program has is not had
+	// without the options that share it. One that is had so is kept, and
+	// shared once configured: given back and asked for again, two
+	// programs that begin together would each find it free.
+	if alone, err := (&net.ListenConfig{}).ListenPacket(ctx, network, local); err == nil {
+		return alone, false, nil
+	}
+
+	sharing := net.ListenConfig{Control: func(_, _ string, raw syscall.RawConn) error { return control(raw, share) }}
+
+	// A program that has just had the port alone does not share it yet,
+	// and which error that gives is each system's own: any is asked
+	// about again.
+	for tries := 1; ; tries++ {
+		listening, err := sharing.ListenPacket(ctx, network, local)
+		if err == nil {
+			return listening, true, nil
+		}
+
+		if tries == bindTries || ctx.Err() != nil {
+			return nil, false, fmt.Errorf("listening on %s: %w", network, err)
+		}
+
+		time.Sleep(bindAgain)
+	}
+}
+
+// configure has the socket share its port, say where packets come in,
+// and send with the TTL the protocol asks for, to the group on the host
+// itself as well.
 func (s *socket) configure() error {
 	raw, err := s.conn.SyscallConn()
 	if err != nil {
@@ -603,6 +641,12 @@ func (s *socket) configure() error {
 	}
 
 	return control(raw, func(handle uintptr) error {
+		// The socket that had the port alone was bound without the
+		// options that share it.
+		if err := share(handle); err != nil {
+			return err
+		}
+
 		options := map[int]int{
 			optPacketInfo4:            1,
 			syscall.IP_TTL:            hops,

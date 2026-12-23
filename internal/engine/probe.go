@@ -104,7 +104,9 @@ func (e *Engine) probe(stood *standing) {
 
 	// What does not fit is left out: a host with more addresses than a
 	// message holds still asks for its name.
-	messages, _ := claiming(records, stood.link.room(), transport.MaxPacket-stood.link.headers())
+	messages, _ := claiming(
+		records, stood.link.room(), transport.MaxPacket-stood.link.headers(), !stood.link.wire.Shared(),
+	)
 	for _, message := range messages {
 		stood.link.say(message)
 	}
@@ -123,7 +125,7 @@ func (e *Engine) probe(stood *standing) {
 // of room bytes each, and a name that passes room alone in one of its
 // own, of most bytes. It says whether every name is whole: one whose
 // records pass most is asked for with those that fit.
-func claiming(records []wire.Record, room, most int) (messages [][]byte, whole bool) {
+func claiming(records []wire.Record, room, most int, alone bool) (messages [][]byte, whole bool) {
 	var order []string
 
 	named := map[string][]wire.Record{}
@@ -142,7 +144,7 @@ func claiming(records []wire.Record, room, most int) (messages [][]byte, whole b
 		named[key] = append(named[key], record)
 	}
 
-	header, _ := asked(nil, most)
+	header, _ := asked(nil, most, alone)
 	whole = true
 
 	var together [][]wire.Record
@@ -150,7 +152,7 @@ func claiming(records []wire.Record, room, most int) (messages [][]byte, whole b
 	size := len(header)
 	send := func() {
 		if len(together) > 0 {
-			message, _ := asked(together, most)
+			message, _ := asked(together, most, alone)
 			messages = append(messages, message)
 			together, size = nil, len(header)
 		}
@@ -159,15 +161,15 @@ func claiming(records []wire.Record, room, most int) (messages [][]byte, whole b
 	// What the names of a message share is written once: together they
 	// take no more than each alone does.
 	for _, key := range order {
-		alone, fit := asked([][]wire.Record{named[key]}, most)
+		single, fit := asked([][]wire.Record{named[key]}, most, alone)
 		whole = whole && fit
 
-		if size+len(alone)-len(header) > room {
+		if size+len(single)-len(header) > room {
 			send()
 		}
 
 		together = append(together, named[key])
-		size += len(alone) - len(header)
+		size += len(single) - len(header)
 	}
 
 	send()
@@ -177,12 +179,12 @@ func claiming(records []wire.Record, room, most int) (messages [][]byte, whole b
 
 // asked is one message that asks for names, each with its records, and
 // whether all of it fit in limit bytes.
-func asked(names [][]wire.Record, limit int) (message []byte, fit bool) {
+func asked(names [][]wire.Record, limit int, alone bool) (message []byte, fit bool) {
 	built := wire.NewBuilder(nil, wire.Header{}, wire.Options{Limit: limit})
 	fit = true
 
 	for _, name := range names {
-		question := wire.Question{Name: name[0].Name, Type: wire.TypeANY, Class: wire.ClassIN, Unicast: true}
+		question := wire.Question{Name: name[0].Name, Type: wire.TypeANY, Class: wire.ClassIN, Unicast: alone}
 		fit = built.Question(question) == nil && fit
 	}
 

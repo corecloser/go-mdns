@@ -349,7 +349,7 @@ func (e *Engine) due(asked *asking, via *link) {
 	}
 
 	question := asked.question
-	question.Unicast, paced.alone = paced.alone, false
+	question.Unicast, paced.alone = paced.alone && !via.wire.Shared(), false
 
 	e.enqueue(via, question)
 
