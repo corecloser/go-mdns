@@ -8,11 +8,13 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
 	"runtime"
 	"slices"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -201,7 +203,9 @@ func TestTheHostsOwnLinks(t *testing.T) {
 	}
 }
 
-// Two programs on the host share the port: what one says to the group
+// Two programs on the host share the port, and the second is told so
+// (Link, Shared: "whether another program of the host had port 5353 when
+// the link's network began to be watched"): what one says to the group
 // on an interface the other hears on that interface, from the first's
 // address there and as said to all; and the one that said it does not
 // hear itself.
@@ -220,6 +224,11 @@ func TestTwoProgramsOnTheHost(t *testing.T) {
 			t.Errorf("the second program has no link on %s for family %d", link.Interface().Name, at.family)
 
 			continue
+		}
+
+		// The first had the port when the second came.
+		if !listener.Shared() {
+			t.Errorf("the second program's link on %s for family %d is not shared", link.Interface().Name, at.family)
 		}
 
 		said := question(t)
@@ -253,6 +262,100 @@ func TestTwoProgramsOnTheHost(t *testing.T) {
 		// Its own word does not come back to it.
 		if _, got = heard(link, said, 300*time.Millisecond); got {
 			t.Errorf("on %s for family %d: a link heard itself", link.Interface().Name, at.family)
+		}
+	}
+}
+
+// Programs that begin together each come to the same links, on a port
+// they all have; and of a link, one of them at most is told it had the
+// port alone.
+func TestProgramsThatBeginTogether(t *testing.T) {
+	t.Parallel()
+
+	const (
+		programs = 8
+		rounds   = 100
+	)
+
+	type told struct {
+		// shared is each link, and whether it is shared.
+		shared map[where]bool
+		err    error
+	}
+
+	for range rounds {
+		ctx, stop := context.WithCancel(context.WithoutCancel(t.Context()))
+		begin := make(chan struct{})
+		tellings := make(chan told, programs)
+
+		var ended sync.WaitGroup
+
+		for range programs {
+			ended.Go(func() {
+				var once sync.Once
+
+				shared := map[where]bool{}
+
+				<-begin
+
+				err := transport.System().Watch(ctx, func(event transport.Event) {
+					switch event.Change {
+					case transport.Up:
+						shared[where{event.Link.Interface().Index, event.Link.Family()}] = event.Link.Shared()
+					case transport.Settled:
+						once.Do(func() { tellings <- told{shared: maps.Clone(shared)} })
+					case transport.Changed, transport.Down:
+					}
+				})
+
+				once.Do(func() { tellings <- told{err: err} })
+			})
+		}
+
+		close(begin)
+
+		var first map[where]bool
+
+		alone := map[where]int{}
+
+		for range programs {
+			select {
+			case one := <-tellings:
+				if one.err != nil {
+					t.Errorf("a program that began with others could not watch: %v", one.err)
+
+					continue
+				}
+
+				if first == nil {
+					first = one.shared
+				}
+
+				if !maps.EqualFunc(first, one.shared, func(bool, bool) bool { return true }) {
+					t.Errorf(
+						"two programs that began together: one has %d links, another %d",
+						len(first),
+						len(one.shared),
+					)
+				}
+
+				for at, shared := range one.shared {
+					if !shared {
+						alone[at]++
+					}
+				}
+			case <-time.After(5 * time.Second):
+				t.Error("a program that began with others never said that was all its links")
+			}
+		}
+
+		stop()
+		ended.Wait()
+
+		for at, count := range alone {
+			if count > 1 {
+				t.Errorf("%d programs were told they had the port alone, for family %d", count, at.family)
+			}
 		}
 	}
 }

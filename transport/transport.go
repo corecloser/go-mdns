@@ -100,7 +100,7 @@ const (
 // goroutines. A Link is told from another by ==, and stays the same
 // value for as long as it is up.
 //
-//nolint:interfacebloat // what a link is, where it is and what it does: none of the eight is another's
+//nolint:interfacebloat // what a link is, where it is and what it does: none of the nine is another's
 type Link interface {
 	// Interface is the interface the link is on.
 	Interface() Interface
@@ -114,6 +114,13 @@ type Link interface {
 	// MTU is the largest IP packet the interface carries whole, headers
 	// included: what a message of more than one record has to fit in.
 	MTU() int
+	// Shared reports whether another program of the host had port 5353
+	// when the link's network began to be watched. What is sent to this
+	// host alone, and not to the group, is then handed to one of them,
+	// which may never be this link (RFC 6762, section 15.1): nothing is
+	// asked to be answered so on a link that is shared. A program that
+	// comes to the port later is not told of.
+	Shared() bool
 	// Read waits for the next packet sent to port 5353 on this link and
 	// copies it into p, which holds MaxPacket bytes. It says who sent
 	// it, and from which port; and whether it was sent to the group or

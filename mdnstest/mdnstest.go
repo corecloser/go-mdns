@@ -99,11 +99,14 @@ var _ transport.Network = (*Host)(nil)
 // Watch is transport.Network's. Each Watch has links of its own, as each
 // program on a host has sockets of its own: all of them hear what is
 // sent to the group, and the first to watch what is sent to the host
-// alone.
+// alone. The links of a Watch that began on a host already watched are
+// Shared, and stay so, as a socket does not learn that the one bound
+// before it is gone.
 func (h *Host) Watch(ctx context.Context, handle func(transport.Event)) error {
 	watching := &watch{more: make(chan struct{}, 1)}
 
 	h.network.mu.Lock()
+	watching.shared = len(h.watches) > 0
 	h.watches = append(h.watches, watching)
 
 	for _, port := range h.ports {
@@ -276,6 +279,9 @@ func (n *Network) addresses() []netip.Prefix {
 type watch struct {
 	events []transport.Event
 	more   chan struct{}
+	// shared says the host was watched already when this watch began:
+	// its links are not the first to listen.
+	shared bool
 	// failed is what Fail ended it with.
 	failed error
 }
@@ -414,6 +420,8 @@ func (l *link) MTU() int {
 
 	return l.port.mtu
 }
+
+func (l *link) Shared() bool { return l.watch.shared }
 
 //revive:disable-next-line:function-result-limit // transport.Link's Read, which says who sent and how
 func (l *link) Read(p []byte) (int, netip.AddrPort, bool, error) {

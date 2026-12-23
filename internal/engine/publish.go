@@ -233,7 +233,7 @@ func (s *Set) Check() error {
 		}
 	}
 
-	if _, fit := claiming(s.Records, largest, largest); !fit {
+	if _, fit := claiming(s.Records, largest, largest, true); !fit {
 		return fmt.Errorf("%w: a name to hold, with its records, is more than one message asks for", ErrInvalid)
 	}
 

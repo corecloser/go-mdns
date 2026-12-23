@@ -212,7 +212,7 @@ MTU (§17), and the IP TTL of what a link sends (§11).
 | §5.1 one-shot queries | never sends one: it asks from port 5353 |
 | §5.2 continuous querying | waits 20 to 120 ms before a first question, a second before the next, and doubles from there up to an hour, for as long as something is asked; once a name's one holder has answered, asks only to keep the answer |
 | §5.2 cache maintenance | asks again at 80, 85, 90 and 95% of a record's life, each up to 2% late, only for what is still looked for, with the question that is asked, and not when a question of the last second asked for the record already; forgets the record at the end |
-| §5.4 unicast responses | asks for one only for what it has to ask as it comes to a link; answers by one when asked, unless the record was not said to all for a quarter of its life, or the address was answered alone ten times in the second: it is then answered to all |
+| §5.4 unicast responses | asks for one only for what it has to ask as it comes to a link, and for none where the port is shared (§15); answers by one when asked, unless the record was not said to all for a quarter of its life, or the address was answered alone ten times in the second: it is then answered to all |
 | §5.5 direct unicast | answers a question sent to it alone as one asking for unicast, when it comes from the link |
 | §6 responding | says only records that are its own; answers within 10 ms for what is its alone, after 20 to 120 ms for what others may also answer, after 400 to 500 ms a question cut short; says no record to all twice in a second, a probe's answer aside |
 | §6 what is heard | takes no response from another port than 5353, and none sent to it alone but for a question it asked that way in the last two seconds |
@@ -224,7 +224,7 @@ MTU (§17), and the IP TTL of what a link sends (§11).
 | §7.1 known answers | says what it knows when it asks, if it has over half its life left; does not say what the asker knows with half of it left; learns nothing from what an asker says it knows |
 | §7.2 many known answers | marks a question cut short and sends the rest after it; waits for the rest of one |
 | §7.3, §7.4 duplicates | does not ask what was just asked, nor answer what was just answered |
-| §8.1 probing | waits up to 250 ms, then asks three times, 250 ms apart, for any record of a name that is to be its alone, asking for unicast; after fifteen conflicts with no ten seconds between two, waits five before each try, until ten seconds pass without one |
+| §8.1 probing | waits up to 250 ms, then asks three times, 250 ms apart, for any record of a name that is to be its alone, asking for unicast unless the port is shared (§15); after fifteen conflicts with no ten seconds between two, waits five before each try, until ten seconds pass without one |
 | §8.2 simultaneous probes | compares its records with a rival's as the RFC orders them; holds, or yields and asks again a second later |
 | §8.3 announcing | says its records three times, a second and then two apart, and not again without cause |
 | §8.4 updating | says what is new or changed three times, each a second or more after the last, with the rest of its set when it is this host's alone, and nothing else; without asking for its name again; says goodbye first to what is no more and has nothing said in its place |
@@ -237,7 +237,7 @@ MTU (§17), and the IP TTL of what a link sends (§11).
 | §10.5 failures seen | forgets what two questions of others, ten seconds apart at most, should have brought and did not in the ten seconds after the second, without asking itself |
 | §11 source address | sends with an IP TTL of 255; takes nothing sent to it alone from off the link, and answers alone no source address that is not of the link's prefixes |
 | §14 interfaces | defends its name on every interface, and takes another on all of them when it loses on one; keeps apart two hosts of one name on two links |
-| §15 sharing the port | shares port 5353 with the system's responder |
+| §15 sharing the port | shares port 5353 with the system's responder; tells that another program had the port first by trying to have it unshared, and then asks for no unicast answer, which that program may be handed: what is sent to the host alone, a question as an answer, may not be read |
 | §16 names | UTF-8, compared as DNS does: ASCII letters without their case, every other byte as it is |
 | §17 messages | to the link's MTU, headers counted; one record alone up to 9000 bytes, headers counted; refuses to publish a record over that, and a name whose records do not fit the one message it is asked for in |
 | §18 format | an ID of zero, and none looked at; answers marked authoritative; names compressed, in the data of an SRV record too, and read so |
@@ -300,8 +300,8 @@ is then opened on a `Network` of the program's own.
 
 What is known not to be done is in the tracker, each with what done looks like:
 
-- [Unicast answers beside a system responder](https://github.com/corecloser/go-mdns/issues/12)
-  (RFC 6762 §15.1).
+- [A program joined on the port after it began](https://github.com/corecloser/go-mdns/issues/142)
+  still asks for unicast answers (RFC 6762 §15.1).
 - [No conformance run](https://github.com/corecloser/go-mdns/issues/13) against a
   reference responder or a test suite.
 - [Which IPv6 addresses are announced](https://github.com/corecloser/go-mdns/issues/16).
