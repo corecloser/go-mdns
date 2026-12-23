@@ -303,22 +303,17 @@ func (w *watch) read(from *socket) {
 			continue
 		}
 
-		arrived := packet{
-			bytes: slices.Clone(buf[:size]),
-			from:  netip.AddrPortFrom(source.Addr().Unmap(), source.Port()),
-			group: dest == Group(from.family),
-		}
+		sender := netip.AddrPortFrom(source.Addr().Unmap(), source.Port())
 
 		// A link does not read what it sent itself, which the system
 		// hands back to it so that other programs on the host hear it.
-		if link.sent(arrived) {
+		// And a packet is copied only to be kept: this reader alone
+		// fills the link's queue, so room seen is room had.
+		if link.sent(buf[:size], sender) || len(link.queue) == cap(link.queue) {
 			continue
 		}
 
-		select {
-		case link.queue <- arrived:
-		default:
-		}
+		link.queue <- packet{bytes: slices.Clone(buf[:size]), from: sender, group: dest == Group(from.family)}
 	}
 }
 
@@ -523,16 +518,16 @@ func (l *hostLink) readdress(shape found) bool {
 // program on the host that says the very same within two seconds is
 // taken for the link itself, and a question of its that the link had
 // just asked, and holds the answer to, is not answered.
-func (l *hostLink) sent(arrived packet) bool {
+func (l *hostLink) sent(arrived []byte, from netip.AddrPort) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	own := func(prefix netip.Prefix) bool { return prefix.Addr() == arrived.from.Addr().WithZone("") }
-	if arrived.from.Port() != Port || !slices.ContainsFunc(l.addrs, own) {
+	own := func(prefix netip.Prefix) bool { return prefix.Addr() == from.Addr().WithZone("") }
+	if from.Port() != Port || !slices.ContainsFunc(l.addrs, own) {
 		return false
 	}
 
-	sum, now := maphash.Bytes(seed, arrived.bytes), time.Now()
+	sum, now := maphash.Bytes(seed, arrived), time.Now()
 
 	return slices.ContainsFunc(
 		l.sends,
