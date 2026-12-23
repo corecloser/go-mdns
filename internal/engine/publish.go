@@ -396,7 +396,7 @@ func (e *Engine) raise(published *Publication, via *link, initial bool) {
 	// another set already has as such on this link, is taken as one
 	// another host holds: asked for, no one would answer, and two sets
 	// would then answer one question, each with its own.
-	if raised.held() {
+	if raised.rival() != nil {
 		e.end(published, ErrConflict)
 
 		return
@@ -406,15 +406,6 @@ func (e *Engine) raise(published *Publication, via *link, initial bool) {
 	via.standing = append(via.standing, raised)
 
 	e.claim(raised)
-}
-
-// held says whether a record a standing wants for this host alone is
-// one another Publication has as such on the same link: the same name
-// and the same type.
-func (raised *standing) held() bool {
-	return slices.ContainsFunc(raised.records, func(wanted *owned) bool {
-		return wanted.unique() && raised.link.holds(raised, wanted.key, wanted.record.Type())
-	})
 }
 
 // contended settles a host's standing whose records, brought up to the
@@ -442,19 +433,13 @@ func (e *Engine) contended(stood *standing, before []*owned) bool {
 func (p *Publication) taken(records []wire.Record) ([]string, bool) {
 	for _, stood := range p.stands {
 		for _, record := range records {
-			if record.Flush && stood.link.holds(stood, nameKey(record.Name), record.Type()) {
+			if record.Flush && stood.link.holder(stood, nameKey(record.Name), record.Type()) != nil {
 				return record.Name, true
 			}
 		}
 	}
 
 	return nil, false
-}
-
-// holds says whether a standing on the link, other than one, has a
-// record of a name and a type as this host's alone.
-func (l *link) holds(but *standing, key string, kind uint16) bool {
-	return l.holder(but, key, kind) != nil
 }
 
 // holder is the standing on the link, other than one, that has a record
