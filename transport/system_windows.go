@@ -2,6 +2,7 @@ package transport
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"net/netip"
 	"syscall"
@@ -10,6 +11,20 @@ import (
 
 // controlSize is room for what the system says of a packet.
 const controlSize = 128
+
+// WSAEMSGSIZE and MSG_TRUNC, which package syscall does not name.
+const (
+	errMessageSize = syscall.Errno(10040)
+	truncated      = 0x0100
+)
+
+// oversized says whether a read was of a datagram larger than its
+// buffer: the system then fails the read, with the datagram gone. A read
+// that hands over what fits and says it cut, as the other systems do, is
+// one too.
+func oversized(flags int, err error) bool {
+	return errors.Is(err, errMessageSize) || flags&truncated != 0
+}
 
 // The option that has the system say where a packet came in, which is
 // also the kind of what it then says, for both families.

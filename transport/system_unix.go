@@ -12,6 +12,10 @@ import (
 // controlSize is room for what the system says of a packet.
 const controlSize = 128
 
+// oversized says whether a read was of a datagram larger than its
+// buffer: the system then hands over what fits, and says it cut.
+func oversized(flags int, _ error) bool { return flags&syscall.MSG_TRUNC != 0 }
+
 func setInt(handle uintptr, level, option, value int) error {
 	if err := syscall.SetsockoptInt(int(handle), level, option, value); err != nil { // #nosec G115 -- a descriptor
 		return fmt.Errorf("setting socket option %d: %w", option, err)
