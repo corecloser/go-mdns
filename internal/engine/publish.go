@@ -793,7 +793,13 @@ func (e *Engine) lower(stood *standing) {
 	}))
 
 	via.standing = slices.DeleteFunc(via.standing, func(one *standing) bool { return one == stood })
-	forget(&standing{link: via}, stood.records)
+
+	for _, old := range stood.records {
+		if !via.kept(old, stood) {
+			delete(via.out, old)
+		}
+	}
+
 	via.denials = nil
 }
 
