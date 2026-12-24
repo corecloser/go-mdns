@@ -84,7 +84,7 @@ func (q *Query) names() (asked, error) {
 	names.listing = names.kind
 
 	if q.Subtype != "" {
-		if len(q.Subtype) > maxLabel {
+		if len(q.Subtype) > wire.MaxLabel {
 			return asked{}, fmt.Errorf("%w: the subtype %q is not one label", ErrInvalid, q.Subtype)
 		}
 

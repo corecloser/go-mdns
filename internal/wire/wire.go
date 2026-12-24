@@ -202,11 +202,11 @@ func (Opaque) sealed()  {}
 // What a message is made of.
 const (
 	headerSize = 12
-	// maxLabel is the most bytes a label holds, and maxName the most a
+	// MaxLabel is the most bytes a label holds, and MaxName the most a
 	// name is, its length bytes included and the zero that ends it not:
 	// one more than the DNS has it, as RFC 6762 appendix C does.
-	maxLabel = 63
-	maxName  = 255
+	MaxLabel = 63
+	MaxName  = 255
 	// maxHops is the most pointers a name is read through: as many as
 	// it can have labels, which is what it takes when every label is
 	// followed by one.

@@ -28,7 +28,7 @@ func numbered(taken string, tries int, host bool) string {
 	base := strings.TrimSuffix(taken, fmt.Sprintf("%s%d%s", before, tries, after))
 	suffix := fmt.Sprintf("%s%d%s", before, tries+1, after)
 
-	for len(base)+len(suffix) > maxLabel {
+	for len(base)+len(suffix) > wire.MaxLabel {
 		_, size := utf8.DecodeLastRuneInString(base)
 		base = base[:len(base)-size]
 	}

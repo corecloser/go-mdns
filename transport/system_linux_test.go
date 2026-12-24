@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"go.farcloser.world/mdns/internal/hosttest"
 	"go.farcloser.world/mdns/transport"
 )
 
@@ -22,7 +23,7 @@ func TestAPacketToAnotherGroupIsNotToAll(t *testing.T) {
 	listening := run(t)
 
 	if len(listening.links) == 0 {
-		unablef(t, "the host has no interface that carries multicast")
+		hosttest.Unablef(t, "the host has no interface that carries multicast")
 	}
 
 	for at, link := range listening.links {
@@ -96,7 +97,7 @@ func TestALookThatCannotBeMadeTakesNoLinkDown(t *testing.T) {
 	watching := run(t)
 
 	if len(watching.links) == 0 {
-		unablef(t, "the host has no interface that carries multicast")
+		hosttest.Unablef(t, "the host has no interface that carries multicast")
 	}
 
 	var limit syscall.Rlimit
