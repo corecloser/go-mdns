@@ -15,6 +15,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"go.farcloser.world/mdns/internal/another"
 )
 
 // System is the host's own network: every interface that is up and
@@ -27,6 +29,15 @@ import (
 //
 // It looks at the host's interfaces every two seconds: one that comes,
 // goes or changes its addresses is told of within that time.
+//
+// A link that may have become another is told of as down, and then up as
+// a link that is new: what was heard on it is forgotten, and what was
+// claimed on it is claimed again (RFC 6762, sections 8 and 10.3). That
+// is every link of an interface whose addresses of one family have all
+// moved to other subnets, and every link there is when the host has
+// slept, or the program was held, for more than six seconds. The network
+// behind an interface is not looked at: two that hand out the same
+// subnet are not told apart.
 //
 //nolint:iface // a Network, whatever it is made of on each system: the API's word for it
 func System() Network { return system{} }
@@ -44,6 +55,9 @@ const (
 	// when it comes back, and remembered how many of them are.
 	recently   = 2 * time.Second
 	remembered = 64
+	// asleep is how long after a look, by the clock on the wall, the next
+	// tells that the host slept.
+	asleep = 3 * every
 	// readAgain is how long a socket that gave an error is left alone.
 	readAgain = 100 * time.Millisecond
 	// A port that is refused is asked for again this many times, this
@@ -61,7 +75,8 @@ var errNoSocket = errors.New("no socket on the Multicast DNS port")
 // Watch is Network's. Each Watch has sockets of its own.
 func (system) Watch(ctx context.Context, handle func(Event)) error {
 	watched := &watch{
-		handle: handle, sockets: map[Family]*socket{}, links: map[where]*hostLink{}, refused: map[where]Interface{},
+		handle: handle, sockets: map[Family]*socket{}, links: map[where]*hostLink{},
+		refused: map[where]Interface{}, seen: map[where]*seen{},
 	}
 
 	var opening error
@@ -95,11 +110,14 @@ func (system) Watch(ctx context.Context, handle func(Event)) error {
 	watched.look()
 	handle(Event{Change: Settled})
 
-	for {
+	for looked := time.Now(); ; looked = time.Now() {
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("watching the host's links: %w", context.Cause(ctx))
 		case <-look.C:
+			// Kept until a look that can be made: the links are told then.
+			watched.woke = watched.woke || another.Slept(looked, time.Now(), asleep)
+
 			watched.look()
 		}
 	}
@@ -131,6 +149,19 @@ type watch struct {
 	// refused is the interfaces that could not join the group at the last
 	// look, each where it was.
 	refused map[where]Interface
+	// seen is what each interface's addresses of a family were last on,
+	// kept while the interface stays, with a link for that family or not.
+	seen map[where]*seen
+	// woke is a sleep of the host that the links have not been told of
+	// yet. It is Watch's own, and no one else's.
+	woke bool
+}
+
+// seen is an interface, and the subnets its addresses of one family
+// were last on.
+type seen struct {
+	iface   Interface
+	subnets another.Subnets
 }
 
 // end closes the sockets, which ends the readers, and the links.
@@ -166,7 +197,8 @@ func (w *watch) look() {
 		return
 	}
 
-	events, said := w.settle(now, unseen)
+	events, said := w.settle(now, unseen, w.woke)
+	w.woke = false
 
 	// Said once the lock is given back: every packet read waits for it, and
 	// a log may be slow.
@@ -191,7 +223,7 @@ func (w *watch) look() {
 // settle has the links be those of the interfaces found, and returns
 // what came of it: the events to tell of, and what there is to say of an
 // interface and the group.
-func (w *watch) settle(now map[where]found, unseen []int) ([]Event, []turn) {
+func (w *watch) settle(now map[where]found, unseen []int, woke bool) ([]Event, []turn) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
@@ -202,12 +234,17 @@ func (w *watch) settle(now map[where]found, unseen []int) ([]Event, []turn) {
 
 	w.forget(now, unseen)
 
+	moved := w.moves(now, unseen, woke)
+
 	for place, link := range w.links {
 		shape, still := now[place]
 
 		switch {
-		case slices.Contains(unseen, place.index):
-		case !still || shape.iface != link.iface:
+		case !woke && slices.Contains(unseen, place.index):
+		// A link that may be another goes as one that went, and comes
+		// back below as a link that is new, which joins the group again:
+		// the network it is on now has not heard it join.
+		case woke || !still || shape.iface != link.iface || moved[place.index]:
 			link.end()
 			delete(w.links, place)
 
@@ -239,6 +276,45 @@ func (w *watch) settle(now map[where]found, unseen []int) ([]Event, []turn) {
 	}
 
 	return events, said
+}
+
+// moves takes the addresses each interface has now, and returns the
+// interfaces that moved: one whose addresses of a family did is on
+// another network with its other family too.
+func (w *watch) moves(now map[where]found, unseen []int, woke bool) map[int]bool {
+	// What an interface was on goes with the interface, and not with a
+	// family's last address: a host between two networks has none for a
+	// while. What could not be looked at has not gone.
+	maps.DeleteFunc(w.seen, func(place where, kept *seen) bool {
+		return !slices.Contains(unseen, place.index) &&
+			now[where{index: place.index, family: IPv4}].iface != kept.iface &&
+			now[where{index: place.index, family: IPv6}].iface != kept.iface
+	})
+
+	moved := map[int]bool{}
+
+	for place, shape := range now {
+		kept := w.seen[place]
+		if kept == nil {
+			kept = &seen{iface: shape.iface}
+			w.seen[place] = kept
+		}
+
+		if kept.subnets.Moved(shape.addrs) {
+			moved[place.index] = true
+		}
+	}
+
+	// An interface taken as another is told of once: what a family of
+	// it was on before would have the addresses it is given next, on
+	// the network it is on already, tell of it again.
+	for place, kept := range w.seen {
+		if woke || moved[place.index] {
+			kept.subnets.Anew(now[place].addrs)
+		}
+	}
+
+	return moved
 }
 
 // forget drops the refusal of an interface that went, or whose number is
