@@ -277,12 +277,16 @@ func (w *watch) read(from *socket) {
 	oob := make([]byte, controlSize)
 
 	for {
-		size, received, _, source, err := from.conn.ReadMsgUDPAddrPort(buf, oob)
-		if err != nil {
-			if errors.Is(err, net.ErrClosed) {
-				return
-			}
+		size, received, flags, source, err := from.conn.ReadMsgUDPAddrPort(buf, oob)
 
+		switch {
+		// A datagram the buffer does not hold is none of Multicast DNS's,
+		// and is gone once read: there is nothing to wait for.
+		case oversized(flags, err):
+			continue
+		case errors.Is(err, net.ErrClosed):
+			return
+		case err != nil:
 			// An error that stays is not to be read in a spin.
 			time.Sleep(readAgain)
 

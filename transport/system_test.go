@@ -359,6 +359,135 @@ func TestProgramsThatBeginTogether(t *testing.T) {
 	}
 }
 
+// A datagram larger than MaxPacket ("the largest packet Multicast DNS
+// allows") is not read, in whole or cut to what fits, and does not keep
+// what comes after it from being read at once.
+func TestADatagramTooLargeIsNotRead(t *testing.T) {
+	t.Parallel()
+
+	one, other := run(t), run(t)
+
+	if len(one.links) == 0 {
+		hosttest.Unablef(t, "the host has no interface that carries multicast")
+	}
+
+	for at, link := range one.links {
+		listener, has := other.links[at]
+		if !has {
+			continue
+		}
+
+		heard, cut, err := afterTooLarge(t, link, listener)
+
+		hosttest.Refused(t, err)
+
+		if err != nil {
+			t.Errorf("sending on %s for family %d: %v", link.Interface().Name, at.family, err)
+
+			continue
+		}
+
+		if cut > 0 {
+			t.Errorf("on %s for family %d: %d datagrams too large were read, cut to what fits",
+				link.Interface().Name, at.family, cut)
+		}
+
+		if heard < pairs {
+			t.Errorf("on %s for family %d: %d of %d questions, each sent after a datagram too large, were read in %s",
+				link.Interface().Name, at.family, heard, pairs, allPairs)
+		}
+	}
+}
+
+// A datagram too large and a question after it, as many times, the next
+// pair sent once the question was read. One pair at a time: a burst may
+// overflow what a socket holds, and lose a question with nothing wrong in
+// the reader, and what a socket drops for want of room a reader does not
+// wait after. A reader that waits a tenth of a second after each
+// datagram too large takes five seconds over them all.
+const (
+	pairs    = 50
+	allPairs = 4 * time.Second
+)
+
+// afterTooLarge sends the pairs on one link and tells how many of the
+// questions another link read in the time given, and how many times it
+// read what fits of the datagram too large.
+func afterTooLarge(t *testing.T, link, listener transport.Link) (heard, cut int, err error) {
+	t.Helper()
+
+	// A question with zeros after it: a packet no one minds, of one byte
+	// more than Multicast DNS allows.
+	large := make([]byte, transport.MaxPacket+1)
+	copy(large, question(t))
+
+	said := make(map[string]int, pairs)
+	for len(said) < pairs {
+		said[string(question(t))] = len(said)
+	}
+
+	// What was read: which question, or -1 for what fits of the datagram
+	// too large.
+	read := make(chan int, 4*pairs)
+	done := make(chan struct{})
+
+	defer close(done)
+
+	go func() {
+		buf := make([]byte, transport.MaxPacket)
+
+		for {
+			size, _, _, closed := listener.Read(buf)
+			if closed != nil {
+				return
+			}
+
+			which, asked := said[string(buf[:size])]
+
+			switch {
+			case asked:
+			case bytes.Equal(buf[:size], large[:transport.MaxPacket]):
+				which = -1
+			default:
+				continue
+			}
+
+			select {
+			case read <- which:
+			case <-done:
+				return
+			}
+		}
+	}()
+
+	late := time.After(allPairs)
+
+	for each, which := range said {
+		if err = link.Multicast(large); err != nil {
+			return heard, cut, err
+		}
+
+		if err = link.Multicast([]byte(each)); err != nil {
+			return heard, cut, err
+		}
+
+		for got := -1; got != which; {
+			select {
+			case got = <-read:
+				if got < 0 {
+					cut++
+				}
+			case <-late:
+				return heard, cut, nil
+			}
+		}
+
+		heard++
+	}
+
+	return heard, cut, nil
+}
+
 // What a link says to one address gets there: a resolver at an address
 // of the link's interface, on a port of its own, hears it from port 5353
 // and from an address of the host. Which one is not held: the resolver
