@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"hash/maphash"
+	"log/slog"
+	"maps"
 	"net"
 	"net/netip"
 	"slices"
@@ -58,7 +60,9 @@ var errNoSocket = errors.New("no socket on the Multicast DNS port")
 
 // Watch is Network's. Each Watch has sockets of its own.
 func (system) Watch(ctx context.Context, handle func(Event)) error {
-	watched := &watch{handle: handle, sockets: map[Family]*socket{}, links: map[where]*hostLink{}}
+	watched := &watch{
+		handle: handle, sockets: map[Family]*socket{}, links: map[where]*hostLink{}, refused: map[where]Interface{},
+	}
 
 	var opening error
 
@@ -76,6 +80,11 @@ func (system) Watch(ctx context.Context, handle func(Event)) error {
 
 	if len(watched.sockets) == 0 {
 		return fmt.Errorf("%w: %w", errNoSocket, opening)
+	}
+
+	// A family is not asked for again: its socket is opened here or never.
+	if opening != nil {
+		slog.WarnContext(ctx, "no socket for one family: Multicast DNS is spoken on the other alone", "error", opening)
 	}
 
 	defer watched.end()
@@ -96,6 +105,15 @@ func (system) Watch(ctx context.Context, handle func(Event)) error {
 	}
 }
 
+// name is a family as the log has it.
+func name(family Family) string {
+	if family == IPv6 {
+		return "IPv6"
+	}
+
+	return "IPv4"
+}
+
 // where is what makes a link: an interface and a family.
 type where struct {
 	index  int
@@ -110,6 +128,9 @@ type watch struct {
 	// mu guards links, which the readers look packets up in.
 	mu    sync.RWMutex
 	links map[where]*hostLink
+	// refused is the interfaces that could not join the group at the last
+	// look, each where it was.
+	refused map[where]Interface
 }
 
 // end closes the sockets, which ends the readers, and the links.
@@ -145,9 +166,41 @@ func (w *watch) look() {
 		return
 	}
 
-	w.mu.Lock()
+	events, said := w.settle(now, unseen)
 
-	var events []Event
+	// Said once the lock is given back: every packet read waits for it, and
+	// a log may be slow.
+	for _, turned := range said {
+		turned.say()
+	}
+
+	// In the order of the interfaces, those that went first.
+	slices.SortStableFunc(events, func(one, other Event) int {
+		if one.Change == Down || other.Change == Down {
+			return int(other.Change) - int(one.Change)
+		}
+
+		return one.Link.Interface().Index - other.Link.Interface().Index
+	})
+
+	for _, event := range events {
+		w.handle(event)
+	}
+}
+
+// settle has the links be those of the interfaces found, and returns
+// what came of it: the events to tell of, and what there is to say of an
+// interface and the group.
+func (w *watch) settle(now map[where]found, unseen []int) ([]Event, []turn) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	var (
+		events []Event
+		said   []turn
+	)
+
+	w.forget(now, unseen)
 
 	for place, link := range w.links {
 		shape, still := now[place]
@@ -176,7 +229,7 @@ func (w *watch) look() {
 		}
 
 		// An interface that cannot be joined now is looked at again.
-		if link.join() != nil {
+		if !w.joins(place, link, &said) {
 			continue
 		}
 
@@ -185,20 +238,75 @@ func (w *watch) look() {
 		events = append(events, Event{Link: link, Change: Up})
 	}
 
-	w.mu.Unlock()
+	return events, said
+}
 
-	// In the order of the interfaces, those that went first.
-	slices.SortStableFunc(events, func(one, other Event) int {
-		if one.Change == Down || other.Change == Down {
-			return int(other.Change) - int(one.Change)
-		}
-
-		return one.Link.Interface().Index - other.Link.Interface().Index
+// forget drops the refusal of an interface that went, or whose number is
+// another's now: the one found there next is asked afresh. What could
+// not be looked at has not gone.
+func (w *watch) forget(now map[where]found, unseen []int) {
+	maps.DeleteFunc(w.refused, func(place where, refusing Interface) bool {
+		return !slices.Contains(unseen, place.index) && now[place].iface != refusing
 	})
+}
 
-	for _, event := range events {
-		w.handle(event)
+// turn is an interface that begins to refuse the group, with the error
+// it gives, or that no longer does.
+type turn struct {
+	iface  string
+	family Family
+	err    error
+}
+
+func (t turn) say() {
+	// It was failing when it no longer is, and the other way around.
+	failing := t.err == nil
+
+	told(
+		&failing, t.err,
+		"an interface cannot join the Multicast DNS group, and is asked again",
+		"an interface that could not join the Multicast DNS group has joined it",
+		"interface", t.iface, "family", name(t.family),
+	)
+}
+
+// joins has a link join the group and says whether it did. An interface
+// that begins to refuse, which is looked at again, or that no longer
+// does, is added to what there is to say.
+func (w *watch) joins(place where, link *hostLink, said *[]turn) bool {
+	err := link.join()
+
+	if _, refusing := w.refused[place]; (err != nil) != refusing {
+		*said = append(*said, turn{iface: link.iface.Name, family: link.family, err: err})
+
+		if err != nil {
+			w.refused[place] = link.iface
+		} else {
+			delete(w.refused, place)
+		}
 	}
+
+	return err == nil
+}
+
+// told says in the log that something begins to fail, or that it no
+// longer does, and nothing for as long as it stays as it was: a host
+// that hears nothing on an interface or a family should know why, and
+// not in every line of its log.
+func told(failing *bool, err error, begun, ended string, about ...any) {
+	if (err != nil) == *failing {
+		return
+	}
+
+	*failing = err != nil
+
+	if err != nil {
+		slog.Warn(begun, append(about, "error", err)...) //nolint:sloglint // a literal at each caller.
+
+		return
+	}
+
+	slog.Info(ended, about...) //nolint:sloglint // a literal at each caller.
 }
 
 // interfaces is the host's interfaces that Multicast DNS is spoken on,
@@ -276,6 +384,8 @@ func (w *watch) read(from *socket) {
 	buf := make([]byte, MaxPacket)
 	oob := make([]byte, controlSize)
 
+	var failing bool
+
 	for {
 		size, received, flags, source, err := from.conn.ReadMsgUDPAddrPort(buf, oob)
 
@@ -286,7 +396,18 @@ func (w *watch) read(from *socket) {
 			continue
 		case errors.Is(err, net.ErrClosed):
 			return
-		case err != nil:
+		}
+
+		// Asked once what is oversized is passed over, which is an error on
+		// one system: anyone on the link sends one, as often as they like.
+		told(
+			&failing, err,
+			"a Multicast DNS socket cannot be read, and is read again",
+			"a Multicast DNS socket that could not be read is read again",
+			"family", name(from.family),
+		)
+
+		if err != nil {
 			// An error that stays is not to be read in a spin.
 			time.Sleep(readAgain)
 
