@@ -4,6 +4,7 @@ package transport_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -75,6 +76,23 @@ func run(t *testing.T) *program {
 			t.Fatalf("watching the host's network: %v", err)
 		case <-time.After(5 * time.Second):
 			t.Fatal("the host never said that was all its links")
+		}
+	}
+}
+
+// told is what the host tells of during a time, once it has said that
+// was all its links.
+func (p *program) told(during time.Duration) []transport.Event {
+	var events []transport.Event
+
+	passed := time.After(during)
+
+	for {
+		select {
+		case event := <-p.later:
+			events = append(events, event)
+		case <-passed:
+			return events
 		}
 	}
 }
@@ -152,6 +170,10 @@ func TestTheHostsOwnLinks(t *testing.T) {
 
 	running := run(t)
 
+	if len(running.links) == 0 {
+		hosttest.Unablef(t, "the host has no interface that carries multicast")
+	}
+
 	for at, link := range running.links {
 		addrs := link.Addrs()
 
@@ -176,11 +198,16 @@ func TestTheHostsOwnLinks(t *testing.T) {
 	}
 
 	// That was all of them: the next look, two seconds later, finds no
-	// link that was there and not told of.
-	select {
-	case event := <-running.later:
-		t.Errorf("told of a link on %s after the host said that was all", event.Link.Interface().Name)
-	case <-time.After(2500 * time.Millisecond):
+	// link that was there and not told of. A link that changes or goes
+	// meanwhile is the host's doing, and no fault.
+	for _, event := range running.told(2500 * time.Millisecond) {
+		switch event.Change {
+		case transport.Up:
+			t.Errorf("told of a link on %s after the host said that was all", event.Link.Interface().Name)
+		case transport.Settled:
+			t.Error("the host said twice that was all its links")
+		case transport.Changed, transport.Down:
+		}
 	}
 
 	running.stop()
@@ -198,6 +225,93 @@ func TestTheHostsOwnLinks(t *testing.T) {
 
 		if err := link.Multicast(question(t)); !errors.Is(err, net.ErrClosed) {
 			t.Errorf("sending on a link of a watch that ended: %v", err)
+		}
+	}
+}
+
+// A link its consumer closes (Link, Close: "gives the link up. A Read
+// under way returns") reads and says nothing more, and that is all that
+// comes of it: the host's other links say as they did, and the watch
+// goes on with the interface held, so that the next look does not take
+// it for one that came.
+func TestALinkItsConsumerCloses(t *testing.T) {
+	t.Parallel()
+
+	running := run(t)
+
+	if len(running.links) == 0 {
+		hosttest.Unablef(t, "the host has no interface that carries multicast")
+	}
+
+	closed := slices.MinFunc(slices.Collect(maps.Values(running.links)), func(one, other transport.Link) int {
+		return cmp.Or(
+			cmp.Compare(one.Interface().Index, other.Interface().Index),
+			cmp.Compare(one.Family(), other.Family()),
+		)
+	})
+	place := where{closed.Interface().Index, closed.Family()}
+	on := closed.Interface().Name
+
+	read := make(chan error, 1)
+
+	go func() {
+		buf := make([]byte, transport.MaxPacket)
+
+		for {
+			if _, _, _, err := closed.Read(buf); err != nil {
+				read <- err
+
+				return
+			}
+		}
+	}()
+
+	// Long enough for the read to be under way.
+	time.Sleep(100 * time.Millisecond)
+
+	for range 2 {
+		if err := closed.Close(); err != nil {
+			t.Errorf("closing the link on %s: %v", on, err)
+		}
+	}
+
+	select {
+	case err := <-read:
+		if !errors.Is(err, net.ErrClosed) {
+			t.Errorf("a read under way on %s when the link was closed: %v", on, err)
+		}
+	case <-time.After(time.Second):
+		t.Errorf("a read under way on %s did not return when the link was closed", on)
+	}
+
+	if err := closed.Multicast(question(t)); !errors.Is(err, net.ErrClosed) {
+		t.Errorf("sending to the group on a closed link on %s: %v", on, err)
+	}
+
+	to := netip.AddrPortFrom(closed.Addrs()[0].Addr(), transport.Port)
+	if err := closed.Unicast(question(t), to); !errors.Is(err, net.ErrClosed) {
+		t.Errorf("sending to %s on a closed link on %s: %v", to, on, err)
+	}
+
+	// Whether the environment lets a packet out is not asked here: only
+	// that the link is not one that was closed.
+	for at, link := range running.links {
+		if err := link.Multicast(question(t)); at != place && errors.Is(err, net.ErrClosed) {
+			t.Errorf("the link on %s for family %d was closed with another: %v", link.Interface().Name, at.family, err)
+		}
+	}
+
+	for _, event := range running.told(2500 * time.Millisecond) {
+		switch event.Change {
+		case transport.Up:
+			if (where{event.Link.Interface().Index, event.Link.Family()}) == place {
+				t.Errorf("the interface of a closed link, %s, was taken for one that came", on)
+			}
+		case transport.Changed:
+			if event.Link == closed {
+				t.Errorf("a closed link on %s was told of as changed", on)
+			}
+		case transport.Down, transport.Settled:
 		}
 	}
 }
