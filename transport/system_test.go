@@ -79,6 +79,23 @@ func run(t *testing.T) *program {
 	}
 }
 
+// told is what the host tells of during a time, once it has said that
+// was all its links.
+func (p *program) told(during time.Duration) []transport.Event {
+	var events []transport.Event
+
+	passed := time.After(during)
+
+	for {
+		select {
+		case event := <-p.later:
+			events = append(events, event)
+		case <-passed:
+			return events
+		}
+	}
+}
+
 // question is a question no host has an answer to: a packet that can go
 // out on a real network and that no one will mind.
 func question(t *testing.T) []byte {
@@ -152,6 +169,10 @@ func TestTheHostsOwnLinks(t *testing.T) {
 
 	running := run(t)
 
+	if len(running.links) == 0 {
+		hosttest.Unablef(t, "the host has no interface that carries multicast")
+	}
+
 	for at, link := range running.links {
 		addrs := link.Addrs()
 
@@ -176,11 +197,16 @@ func TestTheHostsOwnLinks(t *testing.T) {
 	}
 
 	// That was all of them: the next look, two seconds later, finds no
-	// link that was there and not told of.
-	select {
-	case event := <-running.later:
-		t.Errorf("told of a link on %s after the host said that was all", event.Link.Interface().Name)
-	case <-time.After(2500 * time.Millisecond):
+	// link that was there and not told of. A link that changes or goes
+	// meanwhile is the host's doing, and no fault.
+	for _, event := range running.told(2500 * time.Millisecond) {
+		switch event.Change {
+		case transport.Up:
+			t.Errorf("told of a link on %s after the host said that was all", event.Link.Interface().Name)
+		case transport.Settled:
+			t.Error("the host said twice that was all its links")
+		case transport.Changed, transport.Down:
+		}
 	}
 
 	running.stop()
