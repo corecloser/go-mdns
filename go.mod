@@ -2,4 +2,4 @@ module go.farcloser.world/mdns
 
 go 1.27.0
 
-require go.farcloser.world/xos v1.0.0-rc.2
+require go.farcloser.world/xos v1.0.0-rc.3
