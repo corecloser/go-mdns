@@ -146,7 +146,13 @@ func TestWhatIsSaidToTheGroupReachesTheWire(t *testing.T) {
 		// From the sender's address of that family, as it is known on the
 		// interface it arrives on.
 		got := read(t, two[index])
-		sender := one[index].Addrs()[0].Addr()
+
+		addrs := one[index].Addrs()
+		if len(addrs) == 0 {
+			t.Fatalf("link %d has no address of its family", index)
+		}
+
+		sender := addrs[0].Addr()
 
 		if got.bytes != "hello" || !got.group || got.from.Port() != transport.Port ||
 			got.from.Addr().WithZone("") != sender {
