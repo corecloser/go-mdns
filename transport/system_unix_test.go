@@ -198,7 +198,8 @@ func TestAProgramHeldIsToldEveryLinkAnew(t *testing.T) {
 		case event := <-told:
 			away += event.away
 
-			if event.change == transport.Up || event.change == transport.Down {
+			// A link the host gained since is told up whatever the hold.
+			if (event.change == transport.Up || event.change == transport.Down) && links[event.link] {
 				early = append(early, event)
 			}
 		case <-over:
@@ -224,7 +225,10 @@ func TestAProgramHeldIsToldEveryLinkAnew(t *testing.T) {
 		select {
 		case event := <-told:
 			switch {
-			case event.change == transport.Down && links[event.link]:
+			case !links[event.link]:
+				// A link the host gained since: the program is held to
+				// those it had told of.
+			case event.change == transport.Down:
 				down[event.link] = true
 			case event.change == transport.Up && !down[event.link]:
 				t.Errorf("held nine seconds, and told up a link that was not told down: %+v", event.link)
